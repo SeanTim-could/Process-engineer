@@ -47,7 +47,7 @@ var FormulaDailyData=(()=>{
    put(row);
   }
   for(const column of formulas){
-   const useObservations=raw||(!forceDaily&&FormulaFrequency.isTenMinute(column.formula));
+   const useObservations=raw||(!forceDaily&&FormulaFrequency.isSampled(column.formula));
    const calculated=useObservations?observations(state,id,column,!raw).map(p=>({
     unit:p.unit,group:p.group,time:p.time,values:{[column.key]:p.values[column.key]},
     ...p.excludedValues&&Object.hasOwn(p.excludedValues,column.key)?{excludedValues:{[column.key]:p.excludedValues[column.key]}}:{}

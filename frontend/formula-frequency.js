@@ -1,23 +1,24 @@
-// The ten-minute clock follows a selected raw feed series in the destination group.
+// Use every timestamp of a selected raw metric in the destination group.
 var FormulaFrequency=(()=>{
-  const MINUTE=60000, INTERVAL=10*MINUTE, DEFAULT_VALIDITY=1440;
-  const isTenMinute=formula=>formula?.frequency?.mode==='ten-minute';
+  const MINUTE=60000, DEFAULT_VALIDITY=1440;
+  const sampledMode=mode=>mode==='sampled'||mode==='ten-minute';
+  const isSampled=formula=>sampledMode(formula?.frequency?.mode);
   const isFeed=column=>column&&!column.formula&&column.source!=='lims'&&column.kind!=='limit';
 
   function configuration(value){
     if(value===undefined||value?.mode==='daily')return {};
-    if(value?.mode!=='ten-minute'||typeof value.feedKey!=='string'||!/^c_\d{1,3}$/.test(value.feedKey))
-      throw new Error('请选择用于计算时间的原始进料指标。');
+    if(!sampledMode(value?.mode)||typeof value.feedKey!=='string'||!/^c_\d{1,3}$/.test(value.feedKey))
+      throw new Error('请选择用于计算时间的原始指标。');
     if(!Number.isFinite(value.limsValidMinutes)||value.limsValidMinutes<0)
       throw new Error('LIMS有效时长须为大于或等于0的分钟数。');
-    return {frequency:{mode:'ten-minute',feedKey:value.feedKey,limsValidMinutes:value.limsValidMinutes}};
+    return {frequency:{mode:'sampled',feedKey:value.feedKey,limsValidMinutes:value.limsValidMinutes}};
   }
 
   function configure(formula,value,dataset,group){
     const extra=configuration(value);
     if(!extra.frequency)return formula;
     if(!isFeed(dataset.columns.find(c=>c.key===extra.frequency.feedKey)))
-      throw new Error('请选择当前装置的原始进料指标。');
+      throw new Error('请选择当前装置的原始指标。');
     const {maxGapMinutes}=eg(formula);
     return {...formula,...extra,matching:IE({timeline:'production',targetGroup:group,maxGapMinutes})};
   }
@@ -25,13 +26,9 @@ var FormulaFrequency=(()=>{
   function points(formula,columns,rows){
     const {feedKey}=formula.frequency;
     if(!isFeed(columns.find(c=>c.key===feedKey)))return [];
-    const group=eg(formula).targetGroup??'',lastByUnit=new Map();
+    const group=eg(formula).targetGroup??'';
     return rows.filter(p=>p.group===group&&Object.hasOwn(p.values,feedKey))
-      .sort((a,b)=>a.time-b.time).filter(p=>{
-        if(p.time-(lastByUnit.get(p.unit)??-Infinity)<INTERVAL)return false;
-        lastByUnit.set(p.unit,p.time);
-        return true;
-      });
+      .sort((a,b)=>a.time-b.time);
   }
 
   function history(rows,time){
@@ -49,7 +46,7 @@ var FormulaFrequency=(()=>{
   }
 
   function editorValue(formula){
-    return {mode:formula?.frequency?.mode??'daily',feedKey:formula?.frequency?.feedKey??'',
+    return {mode:isSampled(formula)?'sampled':'daily',feedKey:formula?.frequency?.feedKey??'',
       limsValidMinutes:String(formula?.frequency?.limsValidMinutes??DEFAULT_VALIDITY)};
   }
 
@@ -66,15 +63,15 @@ var FormulaFrequency=(()=>{
       onChange:e=>onChange({...value,[key]:e.target.value})},
       ...options.map(([id,name])=>h('option',{key:id,value:id},name))));
     return h('div',null,h('div',{className:'mapping-grid'},
-      select('公式计算频率','mode',[['daily','按日计算'],['ten-minute','跟随进料原始时间点（每10分钟）']]),
-      value.mode==='ten-minute'&&select('进料时间基准','feedKey',[['','请选择原始进料指标'],
+      select('公式计算频率','mode',[['daily','按日计算'],['sampled','跟随指标原始采样点']]),
+      value.mode==='sampled'&&select('采样时间基准','feedKey',[['','请选择原始指标'],
         ...feeds.map(c=>[c.key,c.label]),
-        ...value.feedKey&&!feeds.some(c=>c.key===value.feedKey)?[[value.feedKey,'当前分组没有该进料指标']]:[]]),
-      value.mode==='ten-minute'&&field('LIMS有效时长（分钟）',h('input',{'aria-label':'LIMS有效时长（分钟）',
+        ...value.feedKey&&!feeds.some(c=>c.key===value.feedKey)?[[value.feedKey,'当前分组没有该指标']]:[]]),
+      value.mode==='sampled'&&field('LIMS有效时长（分钟）',h('input',{'aria-label':'LIMS有效时长（分钟）',
         type:'number',min:0,step:'any',value:value.limsValidMinutes,
         onChange:e=>onChange({...value,limsValidMinutes:e.target.value})}))),
-      value.mode==='ten-minute'&&h('p',{className:'note-line'},
-        '从当前分组的首个进料时间点开始，之后取相隔至少10分钟的下一个原始点。LIMS从取样时刻起沿用，首次取样前、最近样本缺值或超过有效时长时留空。'));
+      value.mode==='sampled'&&h('p',{className:'note-line'},
+        '按所选指标的每个原始采样时刻计算。LIMS从取样时刻起沿用，首次取样前、最近样本缺值或超过有效时长时留空。'));
   }
 
   function request(value){
@@ -87,5 +84,5 @@ var FormulaFrequency=(()=>{
     return value.mode==='daily'||(!!value.feedKey&&Number.isFinite(minutes)&&minutes>=0);
   }
 
-  return {isTenMinute,configuration,configure,points,history,expired,editorValue,Editor,request,ready};
+  return {isSampled,isTenMinute:isSampled,configuration,configure,points,history,expired,editorValue,Editor,request,ready};
 })();

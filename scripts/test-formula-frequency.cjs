@@ -31,7 +31,7 @@ const {chooseFormOption,formOptionValue}=require('./choose-form-option.cjs');
     backup.state.view={...backup.state.view,unitId:unit,sourceId:id,group:'进料组',from:'2026-10-28',to:'2026-10-28'};
     await api('/api/offline/restore','POST',backup);
 
-    const frequency={mode:'ten-minute',feedKey:'c_1',limsValidMinutes:12};
+    const frequency={mode:'sampled',feedKey:'c_1',limsValidMinutes:12};
     async function preview(overrides={}){
       const {dataset}=await api('/api/series?id='+id);
       const request={id,action:'preview',label:'进料计算',expression:'[进料]+[LIMS｜取样口｜结果]',unit:'kg/h',
@@ -39,8 +39,8 @@ const {chooseFormOption,formOptionValue}=require('./choose-form-option.cjs');
         expectedUpdatedAt:dataset.updatedAt??dataset.createdAt,frequency,...overrides};
       return {request,result:await api('/api/calculations','POST',request)};
     }
-    const selectedOffsets=[0,10,21,31,42,52,62,72,82];
-    const values=[null,102,102,104,104,null,100,100,null];
+    const selectedOffsets=[0,4,10,21,31,42,52,62,72,82];
+    const values=[null,null,102,102,104,104,null,100,100,null];
     function verify(rows,key){
       assert.deepEqual(rows.map(p=>p.time),selectedOffsets.map(offset=>start+offset*minute));
       assert.deepEqual(rows.map(p=>p.values[key]),values);
@@ -51,7 +51,7 @@ const {chooseFormOption,formOptionValue}=require('./choose-form-option.cjs');
 
     const local=await preview();
     verify(local.result.points,local.result.column.key);
-    assert.deepEqual(local.result.summary,{valid:6,missing:3,errors:0,total:9});
+    assert.deepEqual(local.result.summary,{valid:6,missing:4,errors:0,total:10});
     const save=async({request,result})=>(await api('/api/calculations','POST',{
       ...request,action:'save',referenceRevision:result.referenceRevision
     })).column;
@@ -69,31 +69,32 @@ const {chooseFormOption,formOptionValue}=require('./choose-form-option.cjs');
     const analysis=await api('/api/analytics?id='+id);
     const metric=(key,rows=analysis.points)=>rows.filter(p=>Object.hasOwn(p.values,key));
     assert.equal(metric(legacy.key).length,2,'Legacy displays include the separately populated production group');
-    assert.equal(metric(saved.key).length,9,'Ten-minute analysis keeps actual timestamps');
+    assert.equal(metric(saved.key).length,10,'Analysis keeps every actual sampling timestamp');
     assert.deepEqual(metric(saved.key).map(p=>p.time),selectedOffsets.map(offset=>start+offset*minute));
 
     const expired=await preview({key:saved.key,frequency:{...frequency,limsValidMinutes:11}});
-    assert.equal(expired.result.points[2].values[saved.key],null);
-    assert.equal(expired.result.points[4].values[saved.key],null);
-    assert.equal(expired.result.points[3].values[saved.key],104);
+    assert.equal(expired.result.points[3].values[saved.key],null);
+    assert.equal(expired.result.points[5].values[saved.key],null);
+    assert.equal(expired.result.points[4].values[saved.key],104);
 
     const roundTrip=await api('/api/offline/backup');
+    roundTrip.state.datasets[id].dataset.columns.find(c=>c.key===saved.key).formula.frequency.mode='ten-minute';
     await api('/api/offline/restore','POST',roundTrip);
     const restored=await api('/api/offline/backup');
     const ledgerAfter=restored.state.datasets[id];
-    assert.deepEqual(ledgerAfter.dataset.columns.find(c=>c.key===saved.key).formula.frequency,frequency);
+    assert.deepEqual(ledgerAfter.dataset.columns.find(c=>c.key===saved.key).formula.frequency,{...frequency,mode:'ten-minute'});
     for(const key of [saved.key,remoteSaved.key])verify(metric(key,ledgerAfter.points),key);
 
     await page.reload();
     await nav('数据中心');
     await page.getByRole('button',{name:'编辑公式进料计算',exact:true}).click();
     const frequencyInput=page.getByLabel('公式计算频率',{exact:true});
-    assert.equal(await formOptionValue(frequencyInput),'ten-minute');
-    assert.equal(await formOptionValue(page.getByLabel('进料时间基准',{exact:true})),'c_1');
+    assert.equal(await formOptionValue(frequencyInput),'sampled');
+    assert.equal(await formOptionValue(page.getByLabel('采样时间基准',{exact:true})),'c_1');
     assert.equal(await page.getByLabel('LIMS有效时长（分钟）',{exact:true}).inputValue(),'12');
     await chooseFormOption(frequencyInput,'daily');
     assert.equal(await page.getByLabel('LIMS有效时长（分钟）',{exact:true}).count(),0);
-    await chooseFormOption(frequencyInput,'ten-minute');
+    await chooseFormOption(frequencyInput,'sampled');
     await page.getByLabel('LIMS有效时长（分钟）',{exact:true}).fill('0');
     await page.getByRole('button',{name:'预览计算',exact:true}).click();
     await page.getByRole('button',{name:'保存并生成计算列',exact:true}).click();
@@ -101,7 +102,7 @@ const {chooseFormOption,formOptionValue}=require('./choose-form-option.cjs');
     const updated=(await api('/api/offline/backup')).state.datasets[id];
     assert.equal(updated.dataset.columns.find(c=>c.key===saved.key).formula.frequency.limsValidMinutes,0);
     assert.deepEqual(metric(saved.key,updated.points).map(p=>p.values[saved.key]),
-      [null,null,null,null,null,null,100,null,null]);
+      [null,null,null,null,null,null,null,100,null,null]);
     const imported=await api('/api/series','POST',{action:'start',name:'追加检验',filename:'synthetic-update.xlsx',
       sheet:'数据',columns:[column('c_2','远端结果','lims')],count:1});
     const importId=imported.dataset.id;
@@ -112,8 +113,8 @@ const {chooseFormOption,formOptionValue}=require('./choose-form-option.cjs');
     assert.deepEqual(metric(remoteSaved.key,recalculated.points).map(p=>p.values[remoteSaved.key]),
       [...values.slice(0,-1),109]);
     const intervalRequest={calculationMode:'interval',from:'2026-10-28',to:'2026-10-28'};
-    const combined=await preview({...intervalRequest,label:'累计与十分钟'});
-    assert.equal(combined.result.interval.daily.tenMinute,true);
+    const combined=await preview({...intervalRequest,label:'累计与采样点'});
+    assert.equal(combined.result.interval.daily.sampled,true);
     assert.deepEqual(combined.result.interval.daily.points.map(p=>p.time),selectedOffsets.map(offset=>start+offset*minute));
     assert.deepEqual(combined.result.interval.daily.points.map(p=>p.value),values);
     const combinedColumn=await save(combined);
@@ -122,27 +123,37 @@ const {chooseFormOption,formOptionValue}=require('./choose-form-option.cjs');
     const {board}=await api('/api/dashboard');
     await api('/api/dashboard','POST',{action:'add',expectedRevision:board.revision,card:{kind:'chart',unitId:unit,
       rangeMode:'fixed',config:{type:'line',sourceId:id,keys:[combinedColumn.key],group:'进料组',
-      from:'2026-10-28T00:00',to:'2026-10-28T23:59',title:'累计与十分钟'}}});
+      from:'2026-10-28T00:00',to:'2026-10-28T23:59',title:'累计与采样点'}}});
     const frame=Object.values((await api('/api/dashboard?render=1')).frames).find(f=>f.column?.key===combinedColumn.key);
     assert.deepEqual(frame.daily.points.map(p=>p.value),values);
+    await page.reload();
+    await nav('Dashboard');
+    const chart=page.locator('.dashboard-card').filter({hasText:'累计与采样点'});
+    const plotted=chart.locator('[data-daily-mean-point]');
+    await plotted.first().waitFor();
+    const span=await plotted.evaluateAll(nodes=>{
+      const axis=nodes[0].ownerSVGElement.querySelector('[data-live-interaction]');
+      return (Number(nodes.at(-1).getAttribute('cx'))-Number(nodes[0].getAttribute('cx')))/Number(axis.getAttribute('width'));
+    });
+    assert(span>0.7,'The sampled curve should fill most of its actual time axis');
     const ratio={...intervalRequest,label:'累计比例',expression:'[进料]/[进料]',unit:'%'};
     const dailyRatio=await preview({...ratio,frequency:{mode:'daily'}});
-    const tenMinuteRatio=await preview(ratio);
+    const sampledRatio=await preview(ratio);
     assert.equal(dailyRatio.result.interval.value,100);
-    assert.equal(tenMinuteRatio.result.interval.value,dailyRatio.result.interval.value);
+    assert.equal(sampledRatio.result.interval.value,dailyRatio.result.interval.value);
     assert.equal(dailyRatio.result.interval.daily.points.length,1);
-    assert.equal(tenMinuteRatio.result.interval.daily.points.length,9);
+    assert.equal(sampledRatio.result.interval.daily.points.length,10);
 
     await page.reload();
     await nav('数据中心');
-    await page.getByRole('button',{name:'编辑公式累计与十分钟',exact:true}).click();
+    await page.getByRole('button',{name:'编辑公式累计与采样点',exact:true}).click();
     assert.equal(await formOptionValue(page.getByLabel('公式计算口径',{exact:true})),'interval');
-    assert.equal(await formOptionValue(page.getByLabel('公式计算频率',{exact:true})),'ten-minute');
+    assert.equal(await formOptionValue(page.getByLabel('公式计算频率',{exact:true})),'sampled');
     await page.getByRole('button',{name:'预览计算',exact:true}).click();
-    await page.getByRole('img',{name:'十分钟计算结果均值',exact:true}).waitFor();
+    await page.getByRole('img',{name:'采样点结果均值',exact:true}).waitFor();
     await page.getByRole('button',{name:'保存并生成计算列',exact:true}).click();
     await page.getByRole('dialog',{name:'编辑计算公式',exact:true}).waitFor({state:'hidden'});
-    assert.equal((await api('/api/offline/backup')).state.datasets[id].dataset.columns.find(c=>c.key===combinedColumn.key).formula.frequency.mode,'ten-minute');
+    assert.equal((await api('/api/offline/backup')).state.datasets[id].dataset.columns.find(c=>c.key===combinedColumn.key).formula.frequency.mode,'sampled');
     assert.deepEqual(errors,[]);
     console.log('Formula frequency: feed timestamps, historical LIMS, validity boundaries, zero/null, daily compatibility, backup, editor and import recalculation passed.');
   }finally{await browser.close();}
