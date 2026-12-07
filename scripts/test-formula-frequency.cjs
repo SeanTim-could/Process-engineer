@@ -111,6 +111,38 @@ const {chooseFormOption,formOptionValue}=require('./choose-form-option.cjs');
     const recalculated=(await api('/api/offline/backup')).state.datasets[id];
     assert.deepEqual(metric(remoteSaved.key,recalculated.points).map(p=>p.values[remoteSaved.key]),
       [...values.slice(0,-1),109]);
+    const intervalRequest={calculationMode:'interval',from:'2026-10-28',to:'2026-10-28'};
+    const combined=await preview({...intervalRequest,label:'累计与十分钟'});
+    assert.equal(combined.result.interval.daily.tenMinute,true);
+    assert.deepEqual(combined.result.interval.daily.points.map(p=>p.time),selectedOffsets.map(offset=>start+offset*minute));
+    assert.deepEqual(combined.result.interval.daily.points.map(p=>p.value),values);
+    const combinedColumn=await save(combined);
+    const combinedAnalysis=await api('/api/analytics?id='+id);
+    assert.deepEqual(metric(combinedColumn.key,combinedAnalysis.points).map(p=>p.values[combinedColumn.key]),values);
+    const {board}=await api('/api/dashboard');
+    await api('/api/dashboard','POST',{action:'add',expectedRevision:board.revision,card:{kind:'chart',unitId:unit,
+      rangeMode:'fixed',config:{type:'line',sourceId:id,keys:[combinedColumn.key],group:'进料组',
+      from:'2026-10-28T00:00',to:'2026-10-28T23:59',title:'累计与十分钟'}}});
+    const frame=Object.values((await api('/api/dashboard?render=1')).frames).find(f=>f.column?.key===combinedColumn.key);
+    assert.deepEqual(frame.daily.points.map(p=>p.value),values);
+    const ratio={...intervalRequest,label:'累计比例',expression:'[进料]/[进料]',unit:'%'};
+    const dailyRatio=await preview({...ratio,frequency:{mode:'daily'}});
+    const tenMinuteRatio=await preview(ratio);
+    assert.equal(dailyRatio.result.interval.value,100);
+    assert.equal(tenMinuteRatio.result.interval.value,dailyRatio.result.interval.value);
+    assert.equal(dailyRatio.result.interval.daily.points.length,1);
+    assert.equal(tenMinuteRatio.result.interval.daily.points.length,9);
+
+    await page.reload();
+    await nav('数据中心');
+    await page.getByRole('button',{name:'编辑公式累计与十分钟',exact:true}).click();
+    assert.equal(await formOptionValue(page.getByLabel('公式计算口径',{exact:true})),'interval');
+    assert.equal(await formOptionValue(page.getByLabel('公式计算频率',{exact:true})),'ten-minute');
+    await page.getByRole('button',{name:'预览计算',exact:true}).click();
+    await page.getByRole('img',{name:'十分钟计算结果均值',exact:true}).waitFor();
+    await page.getByRole('button',{name:'保存并生成计算列',exact:true}).click();
+    await page.getByRole('dialog',{name:'编辑计算公式',exact:true}).waitFor({state:'hidden'});
+    assert.equal((await api('/api/offline/backup')).state.datasets[id].dataset.columns.find(c=>c.key===combinedColumn.key).formula.frequency.mode,'ten-minute');
     assert.deepEqual(errors,[]);
     console.log('Formula frequency: feed timestamps, historical LIMS, validity boundaries, zero/null, daily compatibility, backup, editor and import recalculation passed.');
   }finally{await browser.close();}

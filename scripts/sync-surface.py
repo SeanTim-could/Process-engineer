@@ -266,6 +266,10 @@ PAIRS += [
   'return historical?ea("“"+G+"”的历史样本超过LIMS有效时长","missing"):ea(`\\u201C${T.label}\\u201D\\u6700\\u8FD1\\u8BB0\\u5F55\\u76F8\\u5DEE'),
 ]
 
+PAIRS += [('),calculationMode==="point"&&(0,xe.jsx)(FormulaFrequency.Editor,', '),(0,xe.jsx)(FormulaFrequency.Editor,')]
+
+PAIRS += [('||(calculationMode==="point"&&frequency.mode==="ten-minute"&&!FormulaFrequency.ready(frequency)),onClick:()=>{Qt()}', '||!FormulaFrequency.ready(frequency),onClick:()=>{Qt()}')]
+
 def prepare(js):
  js=js.replace('c==="overview"&&(0,B.jsx)(OEEView.Overview,{unitId:t.view.unitId,refreshKey:Sr}),','')
  js=js.replace('language:Surface.validLanguage(t.language)','language:["zh-CN","en"].includes(t.language)?t.language:(()=>{throw new Error("界面语言无效。")})()')
