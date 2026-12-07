@@ -11,10 +11,14 @@ var IntervalFormulas=(()=>{
   return {calculationMode:'interval',interval:{...location,group}};
  }
  function decorate(column,body,dataset){
-  const mode=body.calculationMode??dataset.columns.find(c=>c.key===column.key)?.formula?.calculationMode??'point';
+  const old=dataset.columns.find(c=>c.key===column.key)?.formula;
+  const mode=body.calculationMode??old?.calculationMode??'point';
   if(!['point','interval'].includes(mode))throw new Error('公式计算口径无效。');
   // Keep old recipes byte-compatible unless the caller explicitly selects a mode.
-  if(mode==='point')return {...column,formula:{...column.formula,...body.calculationMode?{calculationMode:'point'}:{}}};
+  if(mode==='point'){
+   const formula={...column.formula,...body.calculationMode?{calculationMode:'point'}:{}};
+   return {...column,formula:FormulaFrequency.configure(formula,body.frequency??old?.frequency,dataset,String(body.group??eg(old??formula).targetGroup??''))};
+  }
   const unitId=body.unitId??dataset.unitIds[0];if(!dataset.unitIds.includes(unitId))throw new Error('请选择当前数据集中的装置。');
   const extra=configuration({calculationMode:mode,interval:{datasetId:dataset.id,unitId,group:String(body.group??'')}});
   return {...column,formula:{...column.formula,...extra}};
@@ -75,7 +79,7 @@ var IntervalFormulas=(()=>{
       }
       group=input.formula.interval.group;
      }else{
-      const sourceRows=input.formula?FormulaDailyData.view(state,sourceId,entry.points,{columns:[input]}):entry.points,candidates=sourceRows.filter(p=>p.unit===unitId&&Object.hasOwn(p.values,binding.key)),groups=[...new Set(candidates.map(p=>p.group))];
+      const sourceRows=input.formula?FormulaDailyData.view(state,sourceId,entry.points,{columns:[input],forceDaily:true}):entry.points,candidates=sourceRows.filter(p=>p.unit===unitId&&Object.hasOwn(p.values,binding.key)),groups=[...new Set(candidates.map(p=>p.group))];
       if(group===undefined)group=!binding.datasetId&&groups.includes(home.group)?home.group:groups.length===1?groups[0]:undefined;
       if(group===undefined)throw new Error(groups.length?'存在多个分组，请选择具体采样点。':'所选指标没有数据。');
       const rows=PointExclusions.apply(sourceId,candidates.filter(p=>p.group===group).sort((a,b)=>a.time-b.time)),stats=Qs(rows,{...input,...input.formula&&method==='integral'?{flowBasis:'daily'}:{},aggregation:cumulative?method:'mean'},range);

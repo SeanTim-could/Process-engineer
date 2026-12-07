@@ -152,10 +152,13 @@ var CrossUnit = (() => {
   function computeCrossGroup(state, entry, column, nodes) {
     const formula=column.formula, ctx=context(state,entry,column,nodes);
     const ast=TE(formula.expression,name=>formula.bindings[name]);
+    const tenMinute=FormulaFrequency.isTenMinute(formula);
     const onLims=ctx.lims.length && ctx.matching.timeline==="lims";
     const targetGroup=ctx.matching.targetGroup ?? "";
     let rows;
-    if(onLims) {
+    if(tenMinute) {
+      rows=FormulaFrequency.points(formula,entry.dataset.columns,entry.points).filter(p=>p.unit===ctx.unitId);
+    } else if(onLims) {
       rows=(ctx.anchor?.rows ?? []).map(p=>({unit:ctx.unitId,time:p.time,group:targetGroup,values:{}}));
     } else {
       // Use this device's actual production timestamps; remote rows never become
@@ -166,22 +169,24 @@ var CrossUnit = (() => {
     }
     const byKey=new Map(entry.points.map(p=>[rowKey(p),p]));
     for(const candidate of rows) {
-      if(ctx.lims.length && ctx.matching.coverage==="overlap" && (ctx.error || candidate.time<ctx.from || candidate.time>ctx.to)) continue;
+      if(!tenMinute && ctx.lims.length && ctx.matching.coverage==="overlap" && (ctx.error || candidate.time<ctx.from || candidate.time>ctx.to)) continue;
       let row=byKey.get(rowKey(candidate));
       if(!row) {row={...candidate,values:{}};entry.points.push(row);byKey.set(rowKey(row),row);}
       const matches={};
       const resolve=(name,binding)=>{
         const ref=ctx.refs.find(r=>r.name===name);
         if(ref.error)return ea(`“${name}”：${ref.error}`,"missing");
+        const historical=tenMinute&&ref.lims;
         let found;
         if(!binding.datasetId && !ref.lims && !onLims) {
           if(binding.group!==undefined && binding.group!==row.group)return ea(`“${name}”不属于当前生产分组`,"missing");
           found=row;
-        }else found=nearest(ref.rows,row.time);
-        if(!found)return ea(`“${name}”没有匹配记录`,"missing");
+        }else found=historical?FormulaFrequency.history(ref.rows,row.time):nearest(ref.rows,row.time);
+        if(!found)return ea(historical?`“${name}”在计算时刻尚无历史样本`:`“${name}”没有匹配记录`,"missing");
         const delta=(found.time-row.time)/60000;
         matches[name]={time:found.time,group:found.group,deltaMinutes:delta,unitId:ref.unitId,datasetId:ref.sourceId};
-        if(Math.abs(delta)>ctx.matching.maxGapMinutes)return ea(`“${name}”最近记录相差${Math.abs(delta)}分钟，超过最大时间差${ctx.matching.maxGapMinutes}分钟`,"missing");
+        if(historical&&FormulaFrequency.expired(found,row.time,formula))return ea(`“${name}”的历史样本超过LIMS有效时长`,"missing");
+        if(!historical&&Math.abs(delta)>ctx.matching.maxGapMinutes)return ea(`“${name}”最近记录相差${Math.abs(delta)}分钟，超过最大时间差${ctx.matching.maxGapMinutes}分钟`,"missing");
         const issue=found.calculationIssues?.[binding.key];
         if(issue)return ea(`“${name}”：${issue.message}`,issue.kind);
         const value=found.values[binding.key];
@@ -249,6 +254,7 @@ var CrossUnit = (() => {
   }
 
   function coverage(state,id,column) {
+    if(FormulaFrequency.isTenMinute(column.formula))return [];
     if(!external(column.formula))return null;
     const entry=state.datasets[id], {nodes}=graph(state), ctx=context(state,entry,column,nodes);
     if(!ctx.lims.length)return [];

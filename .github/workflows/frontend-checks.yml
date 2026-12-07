@@ -30,6 +30,8 @@ on:
       - 'scripts/test-daily-flow-totals.cjs'
       - 'scripts/test-interval-formulas.cjs'
       - 'scripts/test-formula-daily-data.cjs'
+      - 'scripts/test-formula-frequency.cjs'
+      - 'frontend/formula-frequency.js'
       - 'scripts/test-oee-missing-periods.cjs'
       - 'scripts/test-oee-chart.cjs'
       - 'scripts/test-import-negative-values.cjs'
@@ -128,6 +130,8 @@ on:
       - 'scripts/test-daily-flow-totals.cjs'
       - 'scripts/test-interval-formulas.cjs'
       - 'scripts/test-formula-daily-data.cjs'
+      - 'scripts/test-formula-frequency.cjs'
+      - 'frontend/formula-frequency.js'
       - 'scripts/test-oee-missing-periods.cjs'
       - 'scripts/test-oee-chart.cjs'
       - 'scripts/test-import-negative-values.cjs'
@@ -254,6 +258,7 @@ jobs:
           node --check frontend/metric-modules.js
           node --check frontend/interval-formulas.js
           node --check frontend/formula-daily-data.js
+          node --check frontend/formula-frequency.js
           node --check frontend/import-values.js
           node --check frontend/dashboard-overlay.js
           node --check frontend/dashboard.js
@@ -372,6 +377,7 @@ jobs:
           node scripts/test-daily-flow-totals.cjs
           node scripts/test-interval-formulas.cjs
           node scripts/test-formula-daily-data.cjs
+          node scripts/test-formula-frequency.cjs
           node scripts/test-oee-missing-periods.cjs
           node scripts/test-import-negative-values.cjs
           node scripts/test-chart-tools-and-selection.cjs

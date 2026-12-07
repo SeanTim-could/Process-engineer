@@ -48,7 +48,7 @@ var OEEWorkspace=(()=>{
   if(status)return {...base,status,actual:null,target:null,oee:null,points:[]};
   // Use the exact selected sampling group once, even if it is also hidden in
   // Overview. Readings, sibling columns, source statistics and masks stay intact.
-  const sourceRows=column.formula?FormulaDailyData.view(state,config.sourceId,entry.points,{columns:[column]}):entry.points,flowColumn=column.formula?{...column,flowBasis:'daily'}:column;
+  const sourceRows=column.formula?FormulaDailyData.view(state,config.sourceId,entry.points,{columns:[column]}):entry.points,flowColumn=column.formula&&!FormulaFrequency.isTenMinute(column.formula)?{...column,flowBasis:'daily'}:column;
   const rows=PointExclusions.apply(config.sourceId,sourceRows.filter(p=>p.unit===device.id&&p.group===config.group&&Object.hasOwn(p.values,column.key))).sort((a,b)=>a.time-b.time),gaps=rows.slice(1).map((p,i)=>p.time-rows[i].time).filter(v=>v>0).sort((a,b)=>a-b),cadence=gaps.length?gaps[Math.floor((gaps.length-1)/2)]/3600000:null,integrationColumn=cadence?{...flowColumn,maxGapHours:Math.min(flowColumn.maxGapHours??24,cadence*1.5)}:flowColumn,integrate=range=>{const result=HK(rows,integrationColumn,range);return {...result,value:result.value===null?null:ro(result.value,meta.totalUnit,'t')};},summary=M.summarize({mdc:config.mdc,bounds,losses:base.edit.losses,integrate});
   status=!bounds.days?'该月份尚未开始':!summary.losses.some(loss=>loss.counted)?'未计入损失（按100%显示）':summary.oee<0?'损失超过理论产能，请核对流量':summary.coverage<.999999?'已按所选损失计算，缺失时段按0产量计':'已按所选损失计算';
   let points=[];

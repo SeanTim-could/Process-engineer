@@ -26,7 +26,7 @@ var FormulaDailyData=(()=>{
   }
   return AnalysisPointMath.apply(id,rows,state.analytics?.excludedPoints??[]);
  }
- function view(state,id,rows,{raw=false,columns}={}){
+ function view(state,id,rows,{raw=false,columns,forceDaily=false}={}){
   const entry=state.datasets[id];if(!entry)return rows;
   const allKeys=new Set(entry.dataset.columns.filter(c=>c.formula).map(c=>c.key)),formulas=(columns??entry.dataset.columns).filter(c=>c.formula);
   if(!allKeys.size)return rows;
@@ -47,7 +47,11 @@ var FormulaDailyData=(()=>{
    put(row);
   }
   for(const column of formulas){
-   const calculated=raw?observations(state,id,column,false).map(p=>({unit:p.unit,group:p.group,time:p.time,values:{[column.key]:p.values[column.key]}})):daily(state,id,column);
+   const useObservations=raw||(!forceDaily&&FormulaFrequency.isTenMinute(column.formula));
+   const calculated=useObservations?observations(state,id,column,!raw).map(p=>({
+    unit:p.unit,group:p.group,time:p.time,values:{[column.key]:p.values[column.key]},
+    ...p.excludedValues&&Object.hasOwn(p.excludedValues,column.key)?{excludedValues:{[column.key]:p.excludedValues[column.key]}}:{}
+   })):daily(state,id,column);
    for(const row of calculated)put(row);
   }
   return [...merged.values()].sort((a,b)=>a.time-b.time||a.unit.localeCompare(b.unit)||a.group.localeCompare(b.group));

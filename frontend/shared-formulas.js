@@ -7,7 +7,7 @@ var SharedFormulas = (() => {
     return groups.length===1?groups[0]:'';
   }
   function reusable(column, columns, seen = new Set()) {
-    if (!column?.formula || column.formula.calculationMode === 'interval' || column.source === 'lims' || eg(column.formula).timeline === 'lims' || seen.has(column.key)) return false;
+    if (!column?.formula || column.formula.calculationMode === 'interval' || FormulaFrequency.isTenMinute(column.formula) || column.source === 'lims' || eg(column.formula).timeline === 'lims' || seen.has(column.key)) return false;
     const formula = column.formula, origin = home(formula,columns), next = new Set([...seen, column.key]), lims=ag(columns);
     let local = false;
     for (const binding of Object.values(formula.bindings)) {

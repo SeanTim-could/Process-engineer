@@ -226,6 +226,46 @@ PAIRS += [('y.current&&R1("view:"+e,async()=>{try{await Vo("PUT",{action:"view",
 # Unit editing mode is independent of the normalized measurement value.
 PAIRS += [('function C0({value:e,onChange:t,label:r}){let a=Vl(e);return(0,yl.jsxs)("div",{className:"unit-selector",children:[(0,yl.jsxs)("select",{"aria-label":r,value:A1.includes(a)?a:e?"custom":"",onChange:n=>t(n.target.value==="custom"?e||"\\u81EA\\u5B9A\\u4E49\\u5355\\u4F4D":n.target.value),children:[(0,yl.jsx)("option",{value:"",children:"\\u8BF7\\u9009\\u62E9\\u5355\\u4F4D"}),A1.map(n=>(0,yl.jsxs)("option",{value:n,children:[n,n==="kW/h"?" \\xB7 \\u529F\\u7387\\u53D8\\u5316\\u7387":""]},n)),(0,yl.jsx)("option",{value:"custom",children:"\\u81EA\\u5B9A\\u4E49\\u5355\\u4F4D"})]}),e&&!A1.includes(a)&&(0,yl.jsx)("input",{"aria-label":`${r}\\u81EA\\u5B9A\\u4E49`,value:e,placeholder:"\\u586B\\u5199\\u5355\\u4F4D",onChange:n=>t(n.target.value)})]})}', 'function C0(props){return(0,yl.jsx)(FormControls.UnitSelector,{...props,units:A1,normalize:Vl})}')]
 
+# The standalone bundle owns the legacy evaluator and editor entry points.
+PAIRS += [
+ ('...t.calculationMode===undefined?{}:IntervalFormulas.configuration(t)};if(TE(a.expression',
+  '...t.calculationMode===undefined?{}:IntervalFormulas.configuration(t),...FormulaFrequency.configuration(t.frequency)};if(TE(a.expression'),
+ ('[calculationMode,setCalculationMode]=(0,Gr.useState)("point"),',
+  '[frequency,setFrequency]=(0,Gr.useState)(()=>FormulaFrequency.editorValue()),[calculationMode,setCalculationMode]=(0,Gr.useState)("point"),'),
+ ('function He(Q){setCalculationMode(Q?.formula?.calculationMode??"point"),',
+  'function He(Q){setFrequency(FormulaFrequency.editorValue(Q?.formula)),setCalculationMode(Q?.formula?.calculationMode??"point"),'),
+ ('unit:I,calculationMode,expression:j,',
+  'unit:I,calculationMode,frequency:FormulaFrequency.request(frequency),expression:j,'),
+ ('onChange:value=>{setCalculationMode(value);Ke()}}),(0,xe.jsxs)("div",{className:"mapping-grid",children:[',
+  'onChange:value=>{setCalculationMode(value);Ke()}}),calculationMode==="point"&&(0,xe.jsx)(FormulaFrequency.Editor,{value:frequency,onChange:value=>{setFrequency(value);Ke()},columns:e.columns,points:t,group:i,unit:r}),(0,xe.jsxs)("div",{className:"mapping-grid",children:['),
+ ('calculationMode==="point"&&(0,xe.jsxs)(xe.Fragment,{children:[(0,xe.jsxs)("div",{className:"mapping-grid"',
+  'calculationMode==="point"&&frequency.mode==="daily"&&(0,xe.jsxs)(xe.Fragment,{children:[(0,xe.jsxs)("div",{className:"mapping-grid"'),
+ ('calculationMode==="point"&&(0,xe.jsx)("p",{children:"\\u6DF7',
+  'calculationMode==="point"&&frequency.mode==="daily"&&(0,xe.jsx)("p",{children:"\\u6DF7'),
+ ('||Number(b)>44640,onClick:()=>{Qt()}',
+  '||Number(b)>44640||(calculationMode==="point"&&frequency.mode==="ten-minute"&&!FormulaFrequency.ready(frequency)),onClick:()=>{Qt()}'),
+ ('points:Ho(m,r.points)};IntervalFormulas.validate(staged)',
+  'points:Ho(m,r.points)};if(FormulaFrequency.isTenMinute(d.formula))f=d.formula;IntervalFormulas.validate(staged)'),
+ ('if($l(m),f.matching?.anchor&&!f.matching.anchor.datasetId',
+  'if($l(m),!FormulaFrequency.isTenMinute(d.formula)&&f.matching?.anchor&&!f.matching.anchor.datasetId'),
+ ('n.formula&&!r.has(n.key)&&rg(n.formula).some(i=>r.has(i))',
+  'n.formula&&!r.has(n.key)&&(r.has(n.formula.frequency?.feedKey)||rg(n.formula).some(i=>r.has(i)))'),
+ ('function PE(e,t,r){let a=ag(e)',
+  'function PE(e,t,r){if(FormulaFrequency.isTenMinute(r))return [];let a=ag(e)'),
+ ('b=v&&y.timeline==="lims",S=new Map;for(let C of i){let w;if(v&&',
+  'b=v&&y.timeline==="lims",S=new Map;const tenMinute=FormulaFrequency.isTenMinute(m),clock=tenMinute?new Set(FormulaFrequency.points(m,e,i)):null;for(let C of i){if(clock&&!clock.has(C))continue;let w;if(!tenMinute&&v&&'),
+ ('if(b){if(!w?.anchorPoints.has(C))continue}else if(v&&',
+  'if(!tenMinute&&b){if(!w?.anchorPoints.has(C))continue}else if(!tenMinute&&v&&'),
+ ('if(!v&&p.length&&!x.some(G=>Object.hasOwn(A,G.key)&&(G.group===void 0||G.group===C.group))||!p.length&&o.size&&!E)continue;',
+  'if(!tenMinute&&(!v&&p.length&&!x.some(G=>Object.hasOwn(A,G.key)&&(G.group===void 0||G.group===C.group))||!p.length&&o.size&&!E))continue;'),
+ ('let U=f(O,C.time),F=(U.time-C.time)/6e4;',
+  'let historical=tenMinute&&H,U=historical?FormulaFrequency.history(O,C.time):f(O,C.time);if(!U)return ea("“"+G+"”在计算时刻尚无历史样本","missing");let F=(U.time-C.time)/6e4;'),
+ ('D[G]={time:U.time,group:U.group,deltaMinutes:F},Math.abs(F)>y.maxGapMinutes',
+  'D[G]={time:U.time,group:U.group,deltaMinutes:F},historical?FormulaFrequency.expired(U,C.time,m):Math.abs(F)>y.maxGapMinutes'),
+ ('return ea(`\\u201C${T.label}\\u201D\\u6700\\u8FD1\\u8BB0\\u5F55\\u76F8\\u5DEE',
+  'return historical?ea("“"+G+"”的历史样本超过LIMS有效时长","missing"):ea(`\\u201C${T.label}\\u201D\\u6700\\u8FD1\\u8BB0\\u5F55\\u76F8\\u5DEE'),
+]
+
 def prepare(js):
  js=js.replace('c==="overview"&&(0,B.jsx)(OEEView.Overview,{unitId:t.view.unitId,refreshKey:Sr}),','')
  js=js.replace('language:Surface.validLanguage(t.language)','language:["zh-CN","en"].includes(t.language)?t.language:(()=>{throw new Error("界面语言无效。")})()')
