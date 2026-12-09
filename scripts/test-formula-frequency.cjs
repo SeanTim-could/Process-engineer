@@ -1,4 +1,6 @@
 const assert=require('node:assert/strict');
+const fs=require('node:fs/promises');
+const {expect}=require('playwright/test');
 const {fixture}=require('./workbench-browser-fixture.cjs');
 const {chooseFormOption,formOptionValue}=require('./choose-form-option.cjs');
 
@@ -154,7 +156,43 @@ const {chooseFormOption,formOptionValue}=require('./choose-form-option.cjs');
     await page.getByRole('button',{name:'保存并生成计算列',exact:true}).click();
     await page.getByRole('dialog',{name:'编辑计算公式',exact:true}).waitFor({state:'hidden'});
     assert.equal((await api('/api/offline/backup')).state.datasets[id].dataset.columns.find(c=>c.key===combinedColumn.key).formula.frequency.mode,'sampled');
+    // The Overview selector controls the curve and export for a sampled interval formula.
+    const chartData=await api('/api/offline/backup');
+    const chartEntry=chartData.state.datasets[id];
+    const extraTime=Date.parse('2026-10-30T08:00:00+08:00');
+    chartEntry.points.push({unit,group:'进料组',time:extraTime,values:{c_1:100}},
+      {unit,group:'取样口',time:extraTime,values:{c_2:20}});
+    Object.assign(chartEntry.dataset,{end:extraTime,count:chartEntry.points.length,expectedCount:chartEntry.points.length});
+    await api('/api/offline/restore','POST',chartData);
+    await page.reload();
+    await nav('运行总览');
+    await page.getByRole('button',{name:'范围月份',exact:true}).click();
+    await page.getByRole('textbox',{name:'范围月份直接输入',exact:true}).fill('2026-10');
+    await page.getByRole('dialog',{name:'范围月份日历',exact:true}).getByRole('button',{name:'确定',exact:true}).click();
+    await chooseFormOption(page.getByLabel('共享趋势指标',{exact:true}),combinedColumn.key);
+    const overview=page.locator('.interval-formula-card[data-column-key="'+combinedColumn.key+'"]');
+    const displayed=()=>overview.locator('[data-daily-mean-value]').evaluateAll(nodes=>nodes.map(n=>Number(n.getAttribute('data-daily-mean-value'))));
+    const choosePeriod=label=>page.getByRole('button',{name:label,exact:true}).click();
+    await choosePeriod('原始时间点');
+    const sampleValues=[...values.filter(Number.isFinite),120];
+    await expect.poll(displayed).toEqual(sampleValues);
+    await choosePeriod('按日');
+    await expect.poll(displayed).toEqual([102,120]);
+    const dailyPath=await overview.locator('[data-live-series]').getAttribute('d');
+    assert.equal(dailyPath.match(/M/g).length,2,'The day without results breaks the trend');
+    await choosePeriod('按月');
+    const monthMean=sampleValues.reduce((sum,value)=>sum+value,0)/sampleValues.length;
+    await expect.poll(async()=>(await displayed()).length).toBe(1);
+    assert(Math.abs((await displayed())[0]-monthMean)<1e-10);
+    await expect(overview.locator('[data-axis-tick="x"]')).toHaveText('2026-10');
+    const download=page.waitForEvent('download');
+    await overview.getByRole('button',{name:'导出累计与采样点SVG',exact:true}).click();
+    const svg=await fs.readFile(await (await download).path(),'utf8');
+    assert.match(svg,/每月均值/);
+    assert.equal((svg.match(/data-daily-mean-value=/g)??[]).length,1);
+    await choosePeriod('原始时间点');
+    await expect.poll(displayed).toEqual(sampleValues);
     assert.deepEqual(errors,[]);
-    console.log('Formula frequency: feed timestamps, historical LIMS, validity boundaries, zero/null, daily compatibility, backup, editor and import recalculation passed.');
+    console.log('Formula frequency: feed timestamps, historical LIMS, validity boundaries, zero/null, daily compatibility, backup, editor, import recalculation, and daily/monthly chart switching and export passed.');
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

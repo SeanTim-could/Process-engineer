@@ -164,27 +164,70 @@ var IntervalFormulas=(()=>{
   const value=stats.interval??evaluate(column,range);
   return h(R.Fragment,null,h('span',{'data-kpi-summary':value.value??''},nt(value.value,3),h('small',null,value.unit)),h(PeriodComparison.Values,{result:compare(column,range),unit:value.unit,current:value.value,basis:'累计量优先，其余指标使用区间均值',previousLabel:'上期汇总值'}));
  }
- function chartConfig(config,trend){
-  if(!trend.sampled||!trend.points.length)return config;
-  const from=trend.points[0].time,to=trend.points.at(-1).time;
-  return {...config,from:AnalysisMath.exactLocal(from),to:AnalysisMath.exactLocal(to)};
+ function plotPoints(trend,period){
+  if(period==='raw'||period==='day'&&!trend.sampled)return trend.points;
+  const monthly=period==='month',bins=new Map();
+  function bucket(time){
+   if(!monthly)return Math.floor((time+OFFSET)/DAY)*DAY-OFFSET;
+   const date=new Date(time+OFFSET);
+   date.setUTCDate(1);date.setUTCHours(0,0,0,0);
+   return date.getTime()-OFFSET;
+  }
+  for(const point of trend.points){
+   const time=bucket(point.time);
+   if(!bins.has(time))bins.set(time,{time,value:null,count:0});
+   if(!finite(point.value))continue;
+   const bin=bins.get(time);
+   bin.count++;
+   bin.value=bin.count===1?point.value:bin.value+(point.value-bin.value)/bin.count;
+  }
+  const points=[];
+  for(const bin of bins.values()){
+   const previous=points.at(-1);
+   if(previous){
+    const date=new Date(previous.time+OFFSET);
+    const next=monthly?date.setUTCMonth(date.getUTCMonth()+1)-OFFSET:previous.time+DAY;
+    if(bin.time>next)points.push({time:next,value:null,count:0});
+   }
+   points.push(bin);
+  }
+  return points;
  }
- function svg(column,range,trend=trendStats(column,range)){
-  const escape=AnalysisPlots.escape,number=PeriodComparison.number,tr=Surface.t,height=520;
-  const rows=trend.points.map(p=>({time:p.time,values:{[column.key]:p.value},...p.excludedValues?{excludedValues:p.excludedValues}:{}})),series={column,...LiveSeries.sample(rows,column.key)},config={from:finite(range?.from)?AnalysisMath.exactLocal(range.from):'',to:finite(range?.to)?AnalysisMath.exactLocal(range.to-1):'',width:1000},annual=YearlyMeans.model({sourceId:column.formula.interval.datasetId,unitId:column.formula.interval.unitId,group:column.formula.interval.group,keys:[column.key]},[column],column.unit,{period:"raw",range}).refs,g=LiveChart.geometry(series,chartConfig(config,trend),annual);
-  const chart=series.points.length?'<g transform="translate(0 110)">'+g.ticks.map(t=>'<line x1="'+g.L+'" x2="'+g.E+'" y1="'+g.y(t.value)+'" y2="'+g.y(t.value)+'" stroke="#e5edf1" stroke-dasharray="3 5"/><text x="'+(g.L-10)+'" y="'+(g.y(t.value)+4)+'" text-anchor="end">'+escape(t.label)+'</text>').join('')+ChartAxes.timeTicks(g.x0,g.x1,g.E-g.L,6).map(t=>'<text x="'+g.x(t.value)+'" y="339" text-anchor="'+(g.x(t.value)>g.E-25?'end':g.x(t.value)<g.L+25?'start':'middle')+'">'+escape(t.label)+'</text>').join('')+YearlyMeans.svg(annual,{L:g.L,E:g.E,y:g.y})+'<path data-daily-mean-series="true" d="'+g.path+'" fill="none" stroke="#168577" stroke-width="2"/>'+ (series.points.length<=80?series.points:[]).map(p=>'<circle data-daily-mean-point="'+p.time+'" data-daily-mean-value="'+p.value+'" cx="'+g.x(p.time)+'" cy="'+g.y(p.value)+'" r="3" fill="#168577"/>').join('')+'<text x="'+((g.L+g.E)/2)+'" y="380" text-anchor="middle">'+escape(tr('时间（北京时间）')+' · '+tr(trend.sampled?'采样点结果':'每日均值'))+'</text><text x="18" y="180" transform="rotate(-90 18 180)" text-anchor="middle">'+escape(column.unit)+'</text></g>':'<text x="30" y="270">'+escape(tr(trend.reason??'当前时段暂无有效日均值。'))+'</text>';
-  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 '+height+'" role="img" data-complete-chart="1" aria-label="'+escape(column.label+' '+tr(trend.sampled?'采样点结果':'每日均值'))+'"><g font-family="Arial,Microsoft YaHei,sans-serif" font-size="12" fill="#243b31"><text x="30" y="35" font-size="20">'+escape(column.label+' · '+tr(trend.sampled?'采样点结果':'每日均值折线'))+'</text><text x="30" y="65">'+escape(finite(range?.from)&&finite(range?.to)?AnalysisMath.exactLocal(range.from)+' — '+AnalysisMath.exactLocal(range.to-1):'全部时间')+'</text><text x="30" y="100" font-size="24">'+escape(tr('均值'))+' '+escape(number(trend.mean)+' '+column.unit)+'</text>'+chart+'</g></svg>';
+ function plotSeries(column,points){
+  return {column,...LiveSeries.sample(points.map(p=>({
+    time:p.time,values:{[column.key]:p.value},...p.excludedValues?{excludedValues:p.excludedValues}:{}
+  })),column.key)};
  }
- function Card({column,range,exportUrl,frame,onZoom}){
+ function plotLabel(trend,period){
+  if(period==='month')return '每月均值';
+  if(period==='day'||!trend.sampled)return '每日均值';
+  return '采样点结果';
+ }
+ function chartConfig(config,trend,points,period){
+  if(!points.length||period==='raw'&&!trend.sampled)return config;
+  const from=points[0].time,to=points.at(-1).time;
+  return {...config,from:AnalysisMath.exactLocal(from),to:AnalysisMath.exactLocal(to),calendarPeriod:period};
+ }
+ function svg(column,range,trend=trendStats(column,range),period='raw'){
+  const escape=AnalysisPlots.escape,number=PeriodComparison.number,tr=Surface.t,height=520,label=plotLabel(trend,period);
+  const points=plotPoints(trend,period),series=plotSeries(column,points);
+  const config=chartConfig({from:finite(range?.from)?AnalysisMath.exactLocal(range.from):'',to:finite(range?.to)?AnalysisMath.exactLocal(range.to-1):'',width:1000},trend,points,period);
+  const annual=YearlyMeans.model({sourceId:column.formula.interval.datasetId,unitId:column.formula.interval.unitId,group:column.formula.interval.group,keys:[column.key]},[column],column.unit,{period:'raw',range}).refs;
+  const g=LiveChart.geometry(series,config,annual);
+  const chart=series.points.length?'<g transform="translate(0 110)">'+g.ticks.map(t=>'<line x1="'+g.L+'" x2="'+g.E+'" y1="'+g.y(t.value)+'" y2="'+g.y(t.value)+'" stroke="#e5edf1" stroke-dasharray="3 5"/><text x="'+(g.L-10)+'" y="'+(g.y(t.value)+4)+'" text-anchor="end">'+escape(t.label)+'</text>').join('')+LiveChart.timeTicks(series,g,config.calendarPeriod,6).map(t=>'<text x="'+g.x(t.value)+'" y="339" text-anchor="'+(g.x(t.value)>g.E-25?'end':g.x(t.value)<g.L+25?'start':'middle')+'">'+escape(t.label)+'</text>').join('')+YearlyMeans.svg(annual,{L:g.L,E:g.E,y:g.y})+'<path data-daily-mean-series="true" d="'+g.path+'" fill="none" stroke="#168577" stroke-width="2"/>'+ (series.points.length<=80?series.points:[]).map(p=>'<circle data-daily-mean-point="'+p.time+'" data-daily-mean-value="'+p.value+'" cx="'+g.x(p.time)+'" cy="'+g.y(p.value)+'" r="3" fill="#168577"/>').join('')+'<text x="'+((g.L+g.E)/2)+'" y="380" text-anchor="middle">'+escape(tr('时间（北京时间）')+' · '+tr(label))+'</text><text x="18" y="180" transform="rotate(-90 18 180)" text-anchor="middle">'+escape(column.unit)+'</text></g>':'<text x="30" y="270">'+escape(tr(trend.reason??'当前时段暂无有效日均值。'))+'</text>';
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 '+height+'" role="img" data-complete-chart="1" aria-label="'+escape(column.label+' '+tr(label))+'"><g font-family="Arial,Microsoft YaHei,sans-serif" font-size="12" fill="#243b31"><text x="30" y="35" font-size="20">'+escape(column.label+' · '+tr(label))+'</text><text x="30" y="65">'+escape(finite(range?.from)&&finite(range?.to)?AnalysisMath.exactLocal(range.from)+' — '+AnalysisMath.exactLocal(range.to-1):'全部时间')+'</text><text x="30" y="100" font-size="24">'+escape(tr('均值'))+' '+escape(number(trend.mean)+' '+column.unit)+'</text>'+chart+'</g></svg>';
+ }
+ function Card({column,range,exportUrl,frame,onZoom,period='raw'}){
   PointExclusions.useVersion();const [error,setError]=R.useState(''),[zoom,setZoom]=R.useState(null),signature=JSON.stringify([column.formula.interval,column.key,range]),active=zoom?.signature===signature?zoom.range:range,isZoom=active!==range;
   const trend=!isZoom&&frame?.daily||trendStats(column,active),previousMean=!isZoom&&frame?.meanComparison||meanComparison(column,active),sourceId=column.formula.interval.datasetId,title=frame?.config.title||Surface.chartTitle({sourceId},[column]);
-  const config={sourceId,unitId:column.formula.interval.unitId,keys:[column.key],group:column.formula.interval.group,compact:true,palette:frame?.config.palette??'coast',from:finite(active?.from)?AnalysisMath.exactLocal(active.from):'',to:finite(active?.to)?AnalysisMath.exactLocal(active.to-1):''},annual=YearlyMeans.use(config,[column],column.unit,{period:'raw',range:active}),series={column,...LiveSeries.sample(trend.points.map(p=>({time:p.time,values:{[column.key]:p.value},...p.excludedValues?{excludedValues:p.excludedValues}:{}})),column.key)},color=(AnalysisPlots.palettes[config.palette]??AnalysisPlots.palettes.coast)[0];
+  const config={sourceId,unitId:column.formula.interval.unitId,keys:[column.key],group:column.formula.interval.group,compact:true,palette:frame?.config.palette??'coast',from:finite(active?.from)?AnalysisMath.exactLocal(active.from):'',to:finite(active?.to)?AnalysisMath.exactLocal(active.to-1):''};
+  const annual=YearlyMeans.use(config,[column],column.unit,{period:'raw',range:active}),points=plotPoints(trend,period),series=plotSeries(column,points),label=plotLabel(trend,period),color=(AnalysisPlots.palettes[config.palette]??AnalysisPlots.palettes.coast)[0];
   function selectRange(next){if(onZoom)onZoom(next);else setZoom({signature,range:{from:AnalysisMath.time(next.from),to:AnalysisMath.time(next.to)+1}});}
-  async function save(png){try{setError('');const node=new DOMParser().parseFromString(svg(column,active,trend),'image/svg+xml').documentElement;await AnalysisPlots.saveSvg(node,title,png);}catch(e){setError(e.message);}}
-  return h('section',{className:'panel auto-chart-card compact-chart-card interval-formula-card','data-column-key':column.key},h('div',{className:'panel-head'},h('div',null,h('h3',null,title,h('span',{className:'badge neutral'},column.unit)),!trend.sampled&&h('p',null,'每日均值折线')),h(YearlyMeans.Header,{model:annual},!frame&&h(OverviewCards.Tools),exportUrl&&h(Dashboard.LegacyPin,{url:exportUrl,title:column.label}),h(PointExclusions.Tools,{...config,allGroups:false,to:finite(active?.to)?AnalysisMath.local(active.to-1):'',title:column.label}),h('button',{className:'button small-button','aria-label':'导出'+column.label+'图表',onClick:()=>save(true)},'PNG'),h('button',{className:'button small-button','aria-label':'导出'+column.label+'SVG',onClick:()=>save(false)},'导出 SVG'))),error&&h('p',{role:'alert',className:'error-banner'},error),
+  async function save(png){try{setError('');const node=new DOMParser().parseFromString(svg(column,active,trend,period),'image/svg+xml').documentElement;await AnalysisPlots.saveSvg(node,title,png);}catch(e){setError(e.message);}}
+  return h('section',{className:'panel auto-chart-card compact-chart-card interval-formula-card','data-column-key':column.key},h('div',{className:'panel-head'},h('div',null,h('h3',null,title,h('span',{className:'badge neutral'},column.unit)),(period!=='raw'||!trend.sampled)&&h('p',null,label)),h(YearlyMeans.Header,{model:annual},!frame&&h(OverviewCards.Tools),exportUrl&&h(Dashboard.LegacyPin,{url:exportUrl,title:column.label}),h(PointExclusions.Tools,{...config,allGroups:false,to:finite(active?.to)?AnalysisMath.local(active.to-1):'',title:column.label}),h('button',{className:'button small-button','aria-label':'导出'+column.label+'图表',onClick:()=>save(true)},'PNG'),h('button',{className:'button small-button','aria-label':'导出'+column.label+'SVG',onClick:()=>save(false)},'导出 SVG'))),error&&h('p',{role:'alert',className:'error-banner'},error),
    isZoom&&h('button',{className:'button small-button',onClick:()=>setZoom(null)},'恢复所选时段'),
    h('div',{className:'auto-chart-stat'},h('div',{className:'mean-period-row'},h('b',null,h('small',{className:'stat-value-label'},'均值'),h('span',{'data-interval-mean':trend.mean??''},PeriodComparison.number(trend.mean)),h('small',null,column.unit)),h(PeriodComparison.Values,{result:previousMean,unit:column.unit,current:trend.mean,basis:trend.sampled?'所选时段采样点结果的算术均值':'所选时段每日计算结果的算术均值'}))),
-   h('div',{'data-interval-daily-chart':'true'},h(LiveChart.Chart,{series,config:chartConfig(config,trend),color,title:trend.sampled?column.label:column.label+' · 每日均值',pin:false,bare:true,showPoints:true,yearlyModel:annual,onZoom:selectRange})),
+   h('div',{'data-interval-daily-chart':'true'},h(LiveChart.Chart,{series,config:chartConfig(config,trend,points,period),color,title:period==='raw'&&trend.sampled?column.label:column.label+' · '+label,pin:false,bare:true,showPoints:true,yearlyModel:annual,onZoom:selectRange})),
    !trend.sampled&&h('p',{className:'small muted interval-daily-basis'},'公式指标按每日结果用于分析，原始指标保留原始采样点。'));
  }
  return {is,configuration,decorate,validate,presence,evaluate,compare,stats,preview,pointView,trendStats,meanComparison,KPISummary,KPIValue,TableValue,Mode,Preview,Value,Card,svg};

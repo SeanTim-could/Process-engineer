@@ -270,6 +270,11 @@ PAIRS += [('),calculationMode==="point"&&(0,xe.jsx)(FormulaFrequency.Editor,', '
 
 PAIRS += [('||(calculationMode==="point"&&frequency.mode==="ten-minute"&&!FormulaFrequency.ready(frequency)),onClick:()=>{Qt()}', '||!FormulaFrequency.ready(frequency),onClick:()=>{Qt()}')]
 
+PAIRS += [
+ ('if(IntervalFormulas.is(t))return IntervalFormulas.svg(t,n);',
+  'if(IntervalFormulas.is(t))return IntervalFormulas.svg(t,n,undefined,a);'),
+]
+
 def prepare(js):
  js=js.replace('c==="overview"&&(0,B.jsx)(OEEView.Overview,{unitId:t.view.unitId,refreshKey:Sr}),','')
  js=js.replace('language:Surface.validLanguage(t.language)','language:["zh-CN","en"].includes(t.language)?t.language:(()=>{throw new Error("界面语言无效。")})()')
