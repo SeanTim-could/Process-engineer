@@ -160,10 +160,24 @@ const {chooseFormOption,formOptionValue}=require('./choose-form-option.cjs');
     const chartData=await api('/api/offline/backup');
     const chartEntry=chartData.state.datasets[id];
     const extraTime=Date.parse('2026-10-30T08:00:00+08:00');
+    chartEntry.dataset.columns.push(column('c_50','分子流量'),column('c_51','分母流量'));
+    Object.assign(chartEntry.points.find(p=>p.time===start&&p.group==='进料组').values,{c_50:4,c_51:10});
+    Object.assign(chartEntry.points.find(p=>p.time===start+4*minute&&p.group==='进料组').values,{c_50:18,c_51:20});
     chartEntry.points.push({unit,group:'进料组',time:extraTime,values:{c_1:100}},
-      {unit,group:'取样口',time:extraTime,values:{c_2:20}});
-    Object.assign(chartEntry.dataset,{end:extraTime,count:chartEntry.points.length,expectedCount:chartEntry.points.length});
+      {unit,group:'取样口',time:extraTime,values:{c_2:20}},
+      row(19,'进料组',{c_50:38}),row(90,'取样口',{c_2:1000}),
+      {unit,group:'进料组',time:extraTime+minute,values:{c_50:4,c_51:0}});
+    Object.assign(chartEntry.dataset,{end:extraTime+minute,count:chartEntry.points.length,expectedCount:chartEntry.points.length});
     await api('/api/offline/restore','POST',chartData);
+    const ratioRequest={expression:'[分子流量]/[分母流量]',unit:'%',frequency:{...frequency,feedKey:'c_51'}};
+    const sampledYield=await save(await preview({...intervalRequest,...ratioRequest,label:'采样与日均收率'}));
+    const legacyYield=await save(await preview({...intervalRequest,...ratioRequest,label:'旧版日均收率',frequency:{mode:'daily'}}));
+    const pointYield=await save(await preview({...ratioRequest,label:'逐点收率'}));
+    const dailyExport=column=>page.evaluate(async query=>{
+      const response=await fetch('/api/series/export?'+new URLSearchParams(query));
+      if(!response.ok)throw new Error(await response.text());
+      return response.text();
+    },{scope:'production',id,unit,from:'2026-10-01',to:'2026-10-31',group:'进料组',period:'day',format:'svg',column:column.key});
     await page.reload();
     await nav('运行总览');
     await page.getByRole('button',{name:'范围月份',exact:true}).click();
@@ -192,7 +206,31 @@ const {chooseFormOption,formOptionValue}=require('./choose-form-option.cjs');
     assert.equal((svg.match(/data-daily-mean-value=/g)??[]).length,1);
     await choosePeriod('原始时间点');
     await expect.poll(displayed).toEqual(sampleValues);
+
+    const yieldCard=column=>page.locator('[data-column-key="'+column.key+'"].auto-chart-card');
+    const yieldPoints=column=>yieldCard(column).locator('[data-daily-mean-value]').evaluateAll(nodes=>nodes.map(n=>Number(n.getAttribute('data-daily-mean-value'))));
+    await chooseFormOption(page.getByLabel('共享趋势指标',{exact:true}),sampledYield.key);
+    await expect.poll(()=>yieldPoints(sampledYield)).toEqual([40,90]);
+    await choosePeriod('按月');
+    await expect.poll(()=>yieldPoints(sampledYield)).toEqual([65]);
+    await choosePeriod('按日');
+    // The numerator is sampled on its own clock. (4 + 18 + 38) / 3 divided by (10 + 20) / 2.
+    const expectedDaily=100*20/15;
+    for(const column of [sampledYield,legacyYield]){
+      await chooseFormOption(page.getByLabel('共享趋势指标',{exact:true}),column.key);
+      await expect.poll(async()=>(await yieldPoints(column)).length).toBe(1);
+      assert(Math.abs((await yieldPoints(column))[0]-expectedDaily)<1e-10);
+      const exported=await dailyExport(column);
+      assert.match(exported,/按日均值计算/);
+      assert(Math.abs(Number(exported.match(/data-daily-mean-value="([^"]+)"/)?.[1])-expectedDaily)<1e-10);
+    }
+    await chooseFormOption(page.getByLabel('共享趋势指标',{exact:true}),pointYield.key);
+    await expect(yieldCard(pointYield).locator('.recharts-line-dot')).toBeVisible();
+    await expect(yieldCard(pointYield).getByText('2026-10-28',{exact:true})).toBeVisible();
+    const pointSvg=await dailyExport(pointYield);
+    assert.match(pointSvg,/>2026-10-28<\/text>/);
+    assert.match(pointSvg,/>133\.333<\/text>/);
     assert.deepEqual(errors,[]);
-    console.log('Formula frequency: feed timestamps, historical LIMS, validity boundaries, zero/null, daily compatibility, backup, editor, import recalculation, and daily/monthly chart switching and export passed.');
+    console.log('Formula frequency: original timestamps, historical LIMS and expiry, daily input means, monthly results, and chart exports passed.');
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

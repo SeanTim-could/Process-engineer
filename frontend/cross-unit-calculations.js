@@ -116,17 +116,21 @@ var CrossUnit = (() => {
     return before ? after ? time-before.time <= after.time-time ? before : after : before : after;
   }
 
-  function context(state, entry, column, nodes) {
-    const formula = column.formula, unitId=entry.dataset.unitIds[0];
-    const refs = Object.entries(formula.bindings).map(([name,binding]) => {
-      const lims=isLimsClock(nodes,binding.datasetId ?? entry.dataset.id,binding.key);
+  function references(state, id, unitId, formula, group, nodes=graph(state).nodes) {
+    return Object.entries(formula.bindings).map(([name,binding]) => {
+      const lims=isLimsClock(nodes,binding.datasetId ?? id,binding.key);
       // Unqualified local production references use the destination group,
       // including when another device supplies the LIMS sampling timeline.
       const query=!binding.datasetId && !lims && binding.group===undefined
-        ? {...binding,group:eg(formula).targetGroup ?? ""} : binding;
-      return {name,binding,...series(state,entry.dataset.id,unitId,query),lims};
+        ? {...binding,group} : binding;
+      return {name,binding,...series(state,id,unitId,query),lims};
     });
-    const lims=refs.filter(ref=>ref.lims), matching=eg(formula);
+  }
+
+  function context(state, entry, column, nodes) {
+    const formula = column.formula, unitId=entry.dataset.unitIds[0], matching=eg(formula);
+    const refs=references(state,entry.dataset.id,unitId,formula,matching.targetGroup ?? "",nodes);
+    const lims=refs.filter(ref=>ref.lims);
     const anchor=lims.find(ref=>identity(ref.binding)===identity(matching.anchor ?? {})) ?? lims[0];
     let from=-Infinity, to=Infinity, error;
     for(const ref of lims) {
@@ -262,5 +266,5 @@ var CrossUnit = (() => {
       primary:ctx.anchor?.name ?? "",...ctx.error?{error:ctx.error}:{}}];
   }
 
-  return {external,identity,catalog,getSources,validateLocation,oldBinding,revision,recalculate,coverage};
+  return {external,identity,catalog,getSources,validateLocation,oldBinding,revision,recalculate,coverage,references};
 })();

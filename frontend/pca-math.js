@@ -69,6 +69,26 @@ var PCAMath = (() => {
     const pareto=i=>{const average=totals[i].map(v=>v/(counts[i]||1)),sum=average.reduce((s,v)=>s+v,0);let cumulative=0;return average.map((v,j)=>({index:j,value:v,percent:sum?100*v/sum:0})).sort((a,b)=>b.value-a.value).map(v=>{const previous=cumulative;cumulative+=v.percent;return {...v,cumulative,important:sum>0&&previous<80};});};
     return {points,t2Count:counts[0],speCount:counts[1],t2Pareto:pareto(0),spePareto:pareto(1)};
   }
-  return {train,validate,project,analyze,eigen,fQuantile};
+  function formulaText({name,unitName,columns,model}){
+    const labels=columns.map(c=>c.label),duplicate=labels.some((label,i)=>labels.indexOf(label)!==i);
+    const references=labels.map((label,i)=>`[${JSON.stringify(label)}${labels.indexOf(label)!==labels.lastIndexOf(label)?`, ${i+1}`:''}]`);
+    const sum=terms=>terms.join('\n    + ')||'0';
+    const scores=model.components.map((_,i)=>`PC${i+1}`);
+    return [
+      'PCA · T² / SPE 计算公式',`装置 ${JSON.stringify(unitName)}`,`基准模型 ${JSON.stringify(name)}`,
+      `保留主成分 ${model.n} / ${scores.length}`,'',
+      '输入 x 为同一个样本的原始读数，单位与建模时一致。',
+      ...duplicate?['同名变量后附建模变量顺序（从 1 开始）。']:[],
+      ...columns.map((c,j)=>`x${references[j]}${c.unit?'    单位 '+JSON.stringify(c.unit):''}`),'',
+      '标准化与 PCA 中心化',
+      ...references.map((ref,j)=>`z${ref} = (x${ref} - (${model.center[j]})) / (${model.scale[j]}) - (${model.mean[j]})`),'',
+      '主成分得分',
+      ...model.components.map((component,k)=>`${scores[k]} = ${sum(component.map((weight,j)=>`(${weight}) * z${references[j]}`))}`),'',
+      `T² = ${sum(scores.slice(0,model.n).map((score,i)=>`${score}^2 / (${model.eigenvalues[i]})`))}`,'',
+      `SPE = ${sum(scores.slice(model.n).map(score=>`${score}^2`))}`,'',
+      `T² 控制限 = ${model.limits.t2}`,`SPE 控制限 = ${model.limits.spe??'不可用'}`,''
+    ].join('\r\n');
+  }
+  return {train,validate,project,analyze,eigen,fQuantile,formulaText};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=PCAMath;

@@ -273,6 +273,20 @@ PAIRS += [('||(calculationMode==="point"&&frequency.mode==="ten-minute"&&!Formul
 PAIRS += [
  ('if(IntervalFormulas.is(t))return IntervalFormulas.svg(t,n);',
   'if(IntervalFormulas.is(t))return IntervalFormulas.svg(t,n,undefined,a);'),
+ ('function UE(e,t,r,a,n){let i=',
+  'function UE(e,t,r,a,n,source){if(a==="day"&&t.formula&&source?.sourceId&&source.unitId)return IntervalFormulas.pointChartSeries(t,n,source);let i='),
+ ('let i=UE(e,t,r,a,n),o=i.data,s=lg(o),annual=',
+  'let i=UE(e,t,r,a,n,yearlyConfig),o=i.data,s=lg(o),annual='),
+ ('}){PointExclusions.useVersion();let pointSource=new URL(o,"http://offline.local").searchParams.get("id");',
+  '}){const exclusions=PointExclusions.useVersion(),source=YearlyMeans.fromExport(o);let pointSource=source.sourceId;'),
+ ('()=>UE(l,e,t,i,n),[l,e,t,i,n?.from,n?.to]',
+  '()=>UE(l,e,t,i,n,source),[l,e,t,i,n?.from,n?.to,o,exclusions]'),
+ ('domain:m.length===1?[m[0].time-36e5,m[0].time+36e5]:["dataMin","dataMax"],scale:"time",',
+  'domain:m.length===1?[m[0].time-36e5,m[0].time+36e5]:["dataMin","dataMax"],...(i==="day"&&e.formula&&m.length===1?{ticks:[m[0].time]}:{}),scale:"time",'),
+ ('i==="month"?y.slice(0,7):m.length&&m[m.length-1].time-m[0].time<864e5?',
+  'i==="month"?y.slice(0,7):i==="day"&&e.formula?y.slice(0,10):m.length&&m[m.length-1].time-m[0].time<864e5?'),
+ ('${Ir(mt(D).slice(5))}</text>`}).join(""),b=',
+  '${Ir(a==="day"&&t.formula?mt(D).slice(0,10):mt(D).slice(5))}</text>`}).join(""),b='),
 ]
 
 def prepare(js):
