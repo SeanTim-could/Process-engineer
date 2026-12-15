@@ -2,6 +2,7 @@
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 TITLE=(ROOT/'scripts/surface-root-title-original.txt').read_text()
+SIDEBAR_MARK='(0,B.jsx)("span",{className:"brand-mark",children:(0,B.jsx)(Ks,{size:24})})'
 PAIRS=[
  ('(s[l.key]=u??null)', '(s[l.key]=ImportValues.value(u??null,l))'),
  ('a=await i(e)}let n=$r();', 'a=await i(await ImportValues.request(e))}let n=$r();'),
@@ -46,7 +47,7 @@ PAIRS=[
  ('children:[(0,ue.jsx)(ur,{size:15}),"PNG"]})]})', 'children:[(0,ue.jsx)(ur,{size:15}),"PNG"]})]})]})'),
  ((ROOT/'scripts/surface-workspace-card-original.txt').read_text(),'null/* workspace-summary-removed */'),
  ('Q=(0,It.useMemo)(()=>p3(),[]);ExcelSync.useImports','Q=(0,It.useMemo)(()=>p3(),[]);Surface.use(c,e.profile);ExcelSync.useImports'),
- ('(0,B.jsx)("span",{className:"brand-mark",children:(0,B.jsx)(Ks,{size:24})})','(0,B.jsx)(Surface.Logo,{})'),
+ (SIDEBAR_MARK,'null/* sidebar-mark-removed */'),
  ('children:'+TITLE,'children:Surface.pageTitle(c)'),
  ('function Fi(he){he==="charts"','function Fi(he){if(he==="reports")return;he==="charts"'),
  ('e.label,s&&(0,ue.jsx)("span",{className:"badge neutral"','Surface.chartTitle({sourceId:pointSource},[e]),s&&(0,ue.jsx)("span",{className:"badge neutral"'),
@@ -290,6 +291,7 @@ PAIRS += [
 ]
 
 def prepare(js):
+ js=js.replace('(0,B.jsx)(Surface.Logo,{})',SIDEBAR_MARK)
  js=js.replace('c==="overview"&&(0,B.jsx)(OEEView.Overview,{unitId:t.view.unitId,refreshKey:Sr}),','')
  js=js.replace('language:Surface.validLanguage(t.language)','language:["zh-CN","en"].includes(t.language)?t.language:(()=>{throw new Error("界面语言无效。")})()')
  js=js.replace("Surface.use(c);ExcelSync.useImports","ExcelSync.useImports")
