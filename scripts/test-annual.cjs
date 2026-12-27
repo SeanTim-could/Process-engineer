@@ -32,6 +32,18 @@ async function call(p,url,method='GET',body,ok=true){const value=await p.evaluat
   const out=process.env.ANNUAL_OUTPUT||dir;
   await p.screenshot({path:path.join(out,'annual.png')});
   await chart.screenshot({path:path.join(out,'trend.png')});
+  const dialog=p.getByRole('dialog',{name:'自选异常点'}),openPoints=()=>p.getByRole('button',{name:'删除异常点',exact:true}).click();
+  await openPoints();
+  await dialog.getByText('选中年度 IQR 异常点（1）').click();
+  await dialog.getByText('确认删除所选点').click();
+  await p.getByText('剔除后',{exact:true}).waitFor();
+  assert.match(await p.getByText('剔除后',{exact:true}).locator('..').innerText(),/357/);
+  assert.equal(await chart.locator('circle').count(),357);
+  await openPoints();
+  await dialog.getByText('恢复已排除的点').click();
+  await dialog.locator('tbody input[type=checkbox]').first().check();
+  await dialog.getByText('确认恢复所选点').click();
+  await require('playwright/test').expect(chart.locator('circle')).toHaveCount(358);
   for(const k of ['q1','q3']){
    const ref=chart.locator('[data-ref="'+k+'"]');
    assert.equal(await ref.count(),1);assert(await ref.evaluate(e=>e.getBoundingClientRect().width>400));

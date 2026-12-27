@@ -100,48 +100,6 @@ var DataAnalysis = (() => {
       expanded&&(failure?h("p",{role:"alert",className:"error-banner"},failure):data?h(P.Figure,{config:chart,rows,columns:data.columns,references:refs(chart),subtitle:data.name+"；分组 "+(chart.allGroups?"全部":chart.group||"未分组")+"；时间 "+(chart.from||"全部起始")+" 至 "+(chart.to||"全部结束")+"。读取当前数据，后续追加会反映在图中。"}):h("p",{role:"status"},"正在读取图表数据…")));
   }
   function Capability(props){return h(CapabilityReports.Workspace,{...props,Field,Select,SpecFields,api});}
-  function Annual({data,column,config}){
-    const [choice,choose]=R.useState("");
-    const years=R.useMemo(()=>{
-      const result=new Map(),key=column.key;
-      for(const row of data.points){
-        if(!config.allGroups&&row.group!==config.group||!Object.hasOwn(row.values,key)||M.excluded(row,key))continue;
-        const date=new Date(row.time+28800000),year=date.getUTCFullYear();
-        if(!Number.isFinite(year))continue;
-        if(!result.has(year))result.set(year,Array.from({length:13},()=>[]));
-        const buckets=result.get(year);
-        buckets[0].push(row.values[key]);
-        buckets[date.getUTCMonth()+1].push(row.values[key]);
-      }
-      for(const [year,buckets] of result)result.set(year,buckets.map(M.summarize));
-      return result;
-    },[data,column.key,config.group,config.allGroups]);
-    const list=[...years.keys()].sort((a,b)=>b-a);
-    if(!list.length)return null;
-    const year=list.includes(+choice)?+choice:list[0],current=years.get(year),previous=years.get(year-1);
-    const fmt=v=>M.finite(v)?String(+v.toPrecision(7)):"—";
-    const headers=["月份","有效数","缺失数","均值","最小值","最大值","上年均值","均值同比"];
-    const rows=current.map((s,i)=>{
-      const prior=previous?.[i]?.mean;
-      const change=prior>0&&M.finite(s.mean)?((s.mean-prior)/prior*100).toFixed(2)+"%":"—";
-      return [i?i+" 月":"年度",s.n,s.missing,fmt(s.mean),fmt(s.min),fmt(s.max),fmt(prior),change];
-    });
-    function download(){
-      const csv=[headers,...rows].map(row=>[year,...row].join(",")).join("\r\n").replace(/^\d+,/,"年度,");
-      const link=document.createElement("a");
-      link.href=URL.createObjectURL(new Blob(["\uFEFF",csv],{type:"text/csv;charset=utf-8"}));
-      link.download=year+"-"+column.label+"-年度分析.csv";
-      link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
-    }
-    return h("section",{className:"panel annual-analysis"},
-      h("div",{className:"analysis-figure-head"},h("h2",null,"年度数据分析 · "+column.label),
-        h(Select,{label:"分析年度",value:String(year),onChange:choose,options:list.map(y=>({value:String(y),label:y+" 年"}))}),
-        h("button",{type:"button",onClick:download},"导出年度 CSV")),
-      h("p",{className:"small muted"},"按北京时间和当前采样分组统计，独立于上方起止日期。"+current.slice(1).filter(s=>s.n).length+"/12 个月有有效样本。年均值按样本计算，已剔除点不计入。同比按两年各自已有数据计算，覆盖期可能不同，上年均值非正或无数据时不显示同比。"),
-      h("div",{style:{overflowX:"auto"}},h("table",null,
-        h("thead",null,h("tr",null,...headers.map(v=>h("th",{key:v},v)))),
-        h("tbody",null,...rows.map(row=>h("tr",{key:row[0]},...row.map((v,i)=>h("td",{key:i},v))))))));
-  }
   function Page({mode,refreshKey,onImport}){
     if(mode==="batches")return h(ImportBatches.Page,{api});
     if(mode==="annual")return h(AnnualPage,{refreshKey,onImport,api,Field,Select});
@@ -173,7 +131,6 @@ var DataAnalysis = (() => {
           config.allGroups&&groupOptions.length>1&&h("p",{className:"analysis-notice small"},"当前选择了全部分组：统计会合并不同采样点，时序线仍按分组分别绘制。能力分析建议使用同一工况、同一采样点。"),
           data&&h("p",{className:"small muted"},`选中 ${rows.length} 条记录，主要指标 ${summary?.n??0} 个有效值、${summary?.missing??0} 个缺失值。缺失不补零；大数据图形会抽样，统计及数据导出使用全部选中记录。`))),
       [error,dataError,rangeError].filter(Boolean).map((message,i)=>h("p",{key:i,role:"alert",className:"error-banner"},message)),notice&&h("p",{role:"status",className:"analysis-notice"},notice),
-      mode==="timeseries"&&data&&column&&h(Annual,{data,column,config}),
       data&&column&&!rangeError&&h(R.Fragment,null,mode==="capability"?h(Capability,{key:config.sourceId+":"+column.key,rows,column,config,update,root,sourceName:data.name,sources:catalog.sources,refreshKey}):h(R.Fragment,null,
         h("section",{className:"panel analysis-controls"},mode==="plotting"?h(R.Fragment,null,h("div",{className:"analysis-fields"},
           h(Field,{label:"图表标题",value:config.title,maxLength:120,placeholder:column.label,onChange:e=>update({title:e.target.value})}),

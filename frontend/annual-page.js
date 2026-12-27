@@ -137,6 +137,7 @@ var AnnualPage=(()=>{
   const select=(label,value,pairs,onChange)=>h(Select,{label,value:value??'',options:pairs.map(([value,label])=>({value,label})),onChange});
   const input=(label,k)=>h(Field,{label,type:'number',step:'any',value:c[k]??'',onChange:e=>update({[k]:e.target.value})});
   const a=result.a;
+  const before=R.useMemo(()=>a?.excluded?M.summarize(years.get(year).map(p=>p.off?p.excludedValues[key]:p.v)):null,[a,years,year,key]);
   return h('div',{className:'analysis-workbench annual-analysis'},h(AnalysisDrafts.Notice,{mode:'annual'}),
    panel('数据与评价标准',source&&col?h('div',{className:'analysis-fields'},
     select('装置与数据来源',id,sources.map(s=>[s.id,s.name]),sourceId=>update({...reset,sourceId,keys:[],group:''})),
@@ -146,6 +147,9 @@ var AnnualPage=(()=>{
     input('目标值 Target','target'),input('规格下限 LSL','lsl'),input('规格上限 USL','usl'),
     select('评价方向',c.direction,[['','仅描述'],['up','越高越好'],['down','越低越好'],['near','越接近目标越好'],['range','保持在指定范围']],direction=>update({direction}))):button('导入数据',onImport)),
    error||result.error?h('p',{className:'error-banner'},error||result.error):!source?note('请选择或导入可分析的数据。'):h(R.Fragment,null,
+    year&&h('div',{className:'button-row'},h(PointExclusions.Tools,{key:JSON.stringify([id,key,group,year]),sourceId:id,keys:[key],group,allGroups:false,from:year+'-01-01',to:year+'-12-31',annual:{year,anomalies:a.anomalies??[]}}),
+     note('可框选、勾选或批量选中年度异常点。确认后同步影响其他分析，可在同一窗口恢复。')),
+    before&&table([['剔除对比','有效样本','平均值','中位数','样本 SD'],['剔除前',before.n,before.mean,before.median,before.sd],['剔除后',a.n,a.mean,a.median,a.sd]]),
     cards([['实际开始 · 北京时间',A.stamp(a.first)],['实际结束 · 北京时间',A.stamp(a.last)],['覆盖月份',a.months],['有效天数',a.days],['有效样本 N',a.n],['缺失记录',a.missing],['已剔除',a.excluded],['数据覆盖率 %',a.coverage]]),
     col?.formula&&note('公式频率 · '+(FormulaFrequency.isSampled(col.formula)?'跟随 '+(source.columns.find(v=>v.key===col.formula.frequency.feedKey)?.label??col.formula.frequency.feedKey)+' 原始采样点，LIMS 有效期 '+col.formula.frequency.limsValidMinutes+' 分钟':'沿用原公式默认频率')),
     note('数据覆盖率为有有效读数的日期数除以全年天数，不代表装置运行率。缺失仅计已记录空值。'),
