@@ -6,15 +6,21 @@ var AnnualCharts=(()=>{
  const line=(x1,y1,x2,y2,stroke,extra={})=>h('line',{x1,y1,x2,y2,stroke,...extra});
  const text=(x,y,t,fill=ink,anchor='middle')=>h('text',{x,y,fill,textAnchor:anchor,fontSize:13},t);
  const dot=(x,y,t,color=blue,r=4)=>h('circle',{cx:x,cy:y,r,fill:color},h('title',null,t));
- function frame(title,body,toggles,extra){
-  return h(Frame,{title,body,toggles,extra});
+ function frame(title,body,toggles,extra,pointQuery){
+  return h(Frame,{title,body,toggles,extra,pointQuery});
  }
- function Frame({title,body,toggles,extra}){
+ function Frame({title,body,toggles,extra,pointQuery}){
   const root=R.useRef(),[zoom,z]=R.useState(1),[error,set]=R.useState('');
-  const button=(label,fn)=>h('button',{className:'button',onClick:()=>Promise.resolve().then(fn).catch(e=>set(e.message))},label);
-  return h('section',{ref:root,className:'panel annual-figure'},h('div',{className:'analysis-figure-head'},h('h3',null,title),h('div',{className:'button-row'},
-    button('缩放 ×'+zoom,()=>z(zoom===3?1:zoom+1)),button('全屏',()=>document.fullscreenElement?document.exitFullscreen():root.current.requestFullscreen()),
-    ...['SVG','PNG'].map(t=>button(t,()=>AnalysisPlots.saveSvg(root.current.querySelector('svg.annual-svg'),title,t==='PNG'))))),
+  const act=fn=>()=>Promise.resolve().then(fn).catch(e=>set(e.message));
+  const icon=(label,path,fn)=>h('button',{type:'button',className:'button small-button chart-action',title:label,'aria-label':label,onClick:act(fn)},
+    h('svg',{viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},h('path',{d:path})));
+  return h('section',{ref:root,className:'analysis-figure panel annual-figure'},
+    h('div',{className:'analysis-figure-head'},h('div',null,h('h3',null,title)),
+     h(YearlyMeans.Header,{model:{list:[]}},
+      icon('缩放 ×'+zoom,zoom===3?'M10 3a7 7 0 1 0 0 14 7 7 0 1 0 0-14 M15 15l6 6 M7 10h6':'M10 3a7 7 0 1 0 0 14 7 7 0 1 0 0-14 M15 15l6 6 M7 10h6 M10 7v6',()=>z(zoom===3?1:zoom+1)),
+      icon('全屏','M3 9V3h6 M15 3h6v6 M21 15v6h-6 M9 21H3v-6',()=>document.fullscreenElement?document.exitFullscreen():root.current.requestFullscreen()),
+      pointQuery&&h(PointExclusions.Tools,pointQuery),
+      ...['SVG','PNG'].map(t=>h('button',{key:t,className:'button small-button',onClick:act(()=>AnalysisPlots.saveSvg(root.current.querySelector('svg.annual-svg'),title,t==='PNG'))},'导出 '+t)))),
     error&&h('p',{role:'alert'},error),extra,toggles,h('div',{style:{overflow:'auto'}},
     h('svg',{className:'annual-svg','data-complete-chart':'1',role:'img','aria-label':title,viewBox:'0 0 1100 432',width:1100,height:432,style:{width:zoom*100+'%',minWidth:940,height:'auto',display:'block'},fontFamily:'sans-serif'},
     text(98,23,title,ink,'start'),...body)));
@@ -29,7 +35,7 @@ var AnnualCharts=(()=>{
   for(let i=0;i<=5;i++){const t=min+(max-min)*i/5;body.push(line(100,y(t),xEnd,y(t),'#afc3d0',{opacity:.42}),text(92,y(t)+4,fmt(t),ink,'end'));}
   return {y,body};
  }
- function Trend({a,title,points,controls}){
+ function Trend({a,title,points,controls,pointQuery}){
   const [off,set]=R.useState({}),items=refs.filter(([k])=>F(a[k])),active=items.filter(([k])=>!off[k]);
   const {y,body}=scale([a.min,a.max,...active.map(([k])=>a[k]),...points.map(p=>p.v)],835);
   const first=Math.min(a.first,points[0]?.time??a.first),last=a.last,x=t=>100+735*(t-first)/(last-first);
@@ -63,9 +69,9 @@ var AnnualCharts=(()=>{
     line(835,py,858,ty,color),text(864,ty+4,label,color,'start'),text(1085,ty+4,fmt(a[k]),color,'end'));
   });
   if(!points.some(p=>F(p.v)))body.push(text(450,44,'该粒度无有效数据'));
-  return frame(title,body,toggles(items,off,set),controls);
+  return frame(title,body,toggles(items,off,set),controls,pointQuery);
  }
- function Monthly({title,a,b,kind}){
+ function Monthly({title,a,b,kind,pointQuery}){
   const [off,set]=R.useState({}),box=kind==='box',hist=kind==='hist',yoy=kind==='yoy',bar=kind==='out';
   const items=hist?refs.filter(([k])=>['mean','median','usl','lsl'].includes(k)&&F(a[k])):box?[['box','月度箱体 · 1.5 IQR',blue],['out','月内异常',red]]:[['a',yoy?'本年':title,blue],...(yoy?[['b','上年',red]]:[])];
   const series=yoy?[a,b]:[a],key=yoy?'mean':kind;
@@ -101,7 +107,7 @@ var AnnualCharts=(()=>{
     });
    });
   }
-  return frame(title,body,toggles(items,off,set));
+  return frame(title,body,toggles(items,off,set),null,pointQuery);
  }
  return {Trend,Monthly,fmt};
 })();

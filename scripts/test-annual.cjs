@@ -32,7 +32,7 @@ async function call(p,url,method='GET',body,ok=true){const value=await p.evaluat
   const out=process.env.ANNUAL_OUTPUT||dir;
   await p.screenshot({path:path.join(out,'annual.png')});
   await chart.screenshot({path:path.join(out,'trend.png')});
-  const dialog=p.getByRole('dialog',{name:'自选异常点'}),openPoints=()=>p.getByRole('button',{name:'删除异常点',exact:true}).click();
+  const dialog=p.getByRole('dialog',{name:'自选异常点'}),openPoints=()=>chart.getByRole('button',{name:'删除异常点',exact:true}).click();
   await openPoints();
   await dialog.getByText('选中年度 IQR 异常点（1）').click();
   await dialog.getByText('确认删除所选点').click();
@@ -51,7 +51,8 @@ async function call(p,url,method='GET',body,ok=true){const value=await p.evaluat
    await check.uncheck();assert.equal(await ref.count(),0);await check.check();
   }
   const download=p.waitForEvent('download');
-  await chart.locator("button").nth(3).click();
+  assert.deepEqual(await chart.locator('.chart-actions button').evaluateAll(nodes=>nodes.map(n=>n.title)),['缩放 ×1','全屏','删除异常点','导出 SVG','导出 PNG']);
+  await chart.getByRole('button',{name:'导出 PNG'}).click();
   await (await download).saveAs(path.join(out,'export.png'));
   console.log('annual charts',await p.locator('.annual-figure').count());
   assert.equal(await p.locator('.annual-figure').count(),8);

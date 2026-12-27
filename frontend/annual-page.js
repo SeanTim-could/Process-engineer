@@ -46,7 +46,7 @@ var AnnualPage=(()=>{
   }
   return items;
  }
- function Report({a,b,from,to,col,year,id,group,direction}){
+ function Report({a,b,from,to,col,year,id,group,pointQuery,direction}){
   const [period,set]=R.useState('raw'),[copied,copy]=R.useState('');
   const view=R.useMemo(()=>{try{return {points:aggregate(a,col,id,group,period)};}catch(e){return {error:e.message,points:[]};}},[a,col,id,group,period]);
   const points=view.points;
@@ -100,10 +100,10 @@ var AnnualPage=(()=>{
   };
   const granularity=h('div',{className:'button-row'},...Object.entries({raw:'原始时间点',day:'按日',month:'按月'}).map(([k,l])=>h('button',{className:'button '+(period===k?'primary':''),onClick:()=>set(k)},l)));
   const controls=h('div',{className:'button-row'},granularity,button('导出年度 CSV',csv));
-  const chart=(kind,title)=>!chartData.error&&chartData.a.n?h(Monthly,{kind,title:title+' · '+({raw:'原始点',day:'日均',month:'月均'}[period]),...chartData}):null;
+  const chart=(kind,title)=>!chartData.error&&chartData.a.n?h(Monthly,{kind,pointQuery:['mean','sd','passRate','yoy'].includes(kind)?pointQuery:null,title:title+' · '+({raw:'原始点',day:'日均',month:'月均'}[period]),...chartData}):null;
   return h(R.Fragment,null,
-   view.error&&h('p',{role:'alert'},view.error),h(Trend,{a,title:title+' · 年度运行趋势 · '+({raw:'原始时间点',day:'按日',month:'按月'}[period]),points,controls}),
-   note('红点为超出年度 IQR 界限的显示值。参考线始终取全年有效样本。大数据按像素保留极值，缺失处断线。公式按日、月先聚合各输入，再计算。'),
+   view.error&&h('p',{role:'alert'},view.error),h(Trend,{a,title:title+' · 年度运行趋势 · '+({raw:'原始时间点',day:'按日',month:'按月'}[period]),points,controls,pointQuery}),
+   note('右上角的删除异常点工具可框选、勾选、批量选择或恢复本年原始读数，确认后同步影响其他分析。红点为超出年度 IQR 界限的显示值。参考线始终取全年有效样本。大数据按像素保留极值，缺失处断线。公式按日、月先聚合各输入，再计算。'),
    panel('年度分析总结',h('p',null,summary),button(copied||'复制总结',async()=>{try{await navigator.clipboard.writeText(summary);copy('已复制');}catch{copy('请选中文字复制');}})),
    extra.length>0&&panel('生产经营 · 年度汇总',cards(extra),note('日报按当前装置的全年已有记录独立汇总，综合收率及单耗按原有累计口径计算。OEE 沿用装置设置与损失记录，数据覆盖时长不代表运行时长。')),
    panel('分位数 · 线性插值',cards(quantiles)),
@@ -137,6 +137,7 @@ var AnnualPage=(()=>{
   const select=(label,value,pairs,onChange)=>h(Select,{label,value:value??'',options:pairs.map(([value,label])=>({value,label})),onChange});
   const input=(label,k)=>h(Field,{label,type:'number',step:'any',value:c[k]??'',onChange:e=>update({[k]:e.target.value})});
   const a=result.a;
+  const pointQuery={key:JSON.stringify([id,key,group,year]),sourceId:id,keys:[key],group,allGroups:false,from:year+'-01-01',to:year+'-12-31',annual:{year,anomalies:a?.anomalies??[]}};
   const before=R.useMemo(()=>a?.excluded?M.summarize(years.get(year).map(p=>p.off?p.excludedValues[key]:p.v)):null,[a,years,year,key]);
   return h('div',{className:'analysis-workbench annual-analysis'},h(AnalysisDrafts.Notice,{mode:'annual'}),
    panel('数据与评价标准',source&&col?h('div',{className:'analysis-fields'},
@@ -147,12 +148,11 @@ var AnnualPage=(()=>{
     input('目标值 Target','target'),input('规格下限 LSL','lsl'),input('规格上限 USL','usl'),
     select('评价方向',c.direction,[['','仅描述'],['up','越高越好'],['down','越低越好'],['near','越接近目标越好'],['range','保持在指定范围']],direction=>update({direction}))):button('导入数据',onImport)),
    error||result.error?h('p',{className:'error-banner'},error||result.error):!source?note('请选择或导入可分析的数据。'):h(R.Fragment,null,
-    year&&h('div',{className:'button-row'},h(PointExclusions.Tools,{key:JSON.stringify([id,key,group,year]),sourceId:id,keys:[key],group,allGroups:false,from:year+'-01-01',to:year+'-12-31',annual:{year,anomalies:a.anomalies??[]}}),
-     note('可框选、勾选或批量选中年度异常点。确认后同步影响其他分析，可在同一窗口恢复。')),
+    year&&!a.ok&&h(PointExclusions.Tools,pointQuery),
     before&&table([['剔除对比','有效样本','平均值','中位数','样本 SD'],['剔除前',before.n,before.mean,before.median,before.sd],['剔除后',a.n,a.mean,a.median,a.sd]]),
     cards([['实际开始 · 北京时间',A.stamp(a.first)],['实际结束 · 北京时间',A.stamp(a.last)],['覆盖月份',a.months],['有效天数',a.days],['有效样本 N',a.n],['缺失记录',a.missing],['已剔除',a.excluded],['数据覆盖率 %',a.coverage]]),
     col?.formula&&note('公式频率 · '+(FormulaFrequency.isSampled(col.formula)?'跟随 '+(source.columns.find(v=>v.key===col.formula.frequency.feedKey)?.label??col.formula.frequency.feedKey)+' 原始采样点，LIMS 有效期 '+col.formula.frequency.limsValidMinutes+' 分钟':'沿用原公式默认频率')),
     note('数据覆盖率为有有效读数的日期数除以全年天数，不代表装置运行率。缺失仅计已记录空值。'),
-    !a.ok?h('p',{className:'analysis-notice'},'当前有效数据时间跨度不足要求，年度数据分析需要超过6个月的有效数据。'):h(Report,{key:id+key+group+year,...result,col,year,id,group,direction:c.direction})));
+    !a.ok?h('p',{className:'analysis-notice'},'当前有效数据时间跨度不足要求，年度数据分析需要超过6个月的有效数据。'):h(Report,{key:id+key+group+year,...result,col,year,id,group,pointQuery,direction:c.direction})));
  };
 })();
