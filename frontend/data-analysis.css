@@ -11,3 +11,7 @@
 
 /* Dashboard cards show the whole time range at their actual width. */
 .dashboard-card .analysis-svg-scroll{overflow-x:hidden}.dashboard-card .analysis-svg-scroll svg{min-width:0;max-width:100%!important;width:100%}.dashboard-card .analysis-mobile-hint{display:none}
+.annual-analysis table{width:100%;font-variant-numeric:tabular-nums;border-collapse:collapse}
+.annual-analysis :is(th,td){text-align:right;padding:8px 12px;white-space:nowrap;border-bottom:1px solid #8295aa33}
+.annual-analysis :is(th,td):first-child{text-align:left}
+.annual-analysis tbody tr:first-child,.annual-analysis tbody tr:hover{background:#438bdd18;font-weight:600}
