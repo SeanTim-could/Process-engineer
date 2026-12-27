@@ -1,0 +1,18 @@
+const assert=require('node:assert/strict');
+global.AnalysisMath=require('../frontend/analysis-math.js');
+const A=require('../frontend/annual-math.js'),t=A.start(2024),D=86400000;
+const row=(time,v)=>({time,group:'p',values:{k:v}});
+const run=(points,opts={})=>A.compare(A.prepare(points,'k','p'),'k',2024,opts);
+for(const x of [-1,0,1])assert.equal(run([row(t,0),row(A.shift(t,6)+x,1)]).a.ok,x>0);
+assert.equal(A.stamp(A.shift(A.start(2024,0)+30*D,1)),'2024-02-29 00:00:00');
+const points=[1,2,9,10].map((v,i)=>row(t+i*90*D,v));
+const {a,b,from,to}=run([...points,...points.map(p=>row(A.shift(p.time,-12),p.values.k+1)),row(t-1,100),row(A.start(2025),200)],{lsl:2,usl:9,target:9,direction:'up'});
+assert.deepEqual([a.q1,a.median,a.q3,a.iqr,a.mean,a.min,a.max,a.passRate,a.attainment,a.bias],[1.75,5.5,9.25,7.5,5.5,1,10,50,50,-3.5]);
+assert.equal(b.mean,6.5);assert.equal(from,A.start(2023));assert.equal(to,A.shift(a.last,-12));
+assert.equal(a.monthly[0].mean,1);assert.equal(a.monthly[1].mean,null);assert.notEqual(a.Cp,a.Pp);
+const c=run([0,null,0,0,0,0,0,100].map((v,i)=>row(t+i*34*D,v))).a;
+assert.deepEqual([c.n,c.missing,c.high,c.low,c.min],[7,1,1,0,0]);
+assert.equal(run([row(t,-1),row(t+200*D,1)]).a.cv,null);
+const large=run(Array.from({length:100000},(_,i)=>row(t+i*300000,i%30)));
+assert.equal(large.a.n,100000);
+console.log('Passed Beijing dates, six-month boundary, quartiles, matched comparison, specs, outliers, missing vs zero and 100k readings');

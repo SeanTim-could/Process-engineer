@@ -15,6 +15,8 @@ def render(html):
     js=base64.b64decode(match[2]).decode()
     surface_spec=importlib.util.spec_from_file_location('surface_sync',ROOT/'scripts/sync-surface.py')
     surface=importlib.util.module_from_spec(surface_spec);surface_spec.loader.exec_module(surface)
+    js=js.replace('["batches","annual","timeseries","capability","plotting"','["timeseries","capability","plotting"').replace('["annual","timeseries","capability","plotting"','["timeseries","capability","plotting"').replace('c==="annual"?"年度数据分析":',"").replace('c==="annual"?"按自然年查看分布、波动与同期表现。":',"")
+    js=js.replace('c==="batches"?"导入批次":','').replace('c==="batches"?"检查写入范围，按批次撤销导入。":','')
     js=surface.prepare(js)
     pca_hooks=[
       ('else if(r.pathname==="/api/analytics")', 'else if(r.pathname==="/api/pca"){a=await PCAWorkspace.request(e)}else if(r.pathname==="/api/analytics")'),
@@ -68,7 +70,7 @@ def render(html):
     ]
     for old,new in dashboard_hooks:
         if new in js:js=js.replace(new,old)
-    code='\n'.join((ROOT/'frontend'/name).read_text() for name in ['vendor/tiny-pinyin.js','surface.js','calendar-overlay.js','form-controls.js','comparison-chart.js','metric-modules.js','unit-removal.js','metric-removal.js','workspace-memory.js','overview-cards.js','view-defaults.js','analysis-math.js','period-math.js','analysis-point-math.js','formula-syntax.js','import-values.js','daily-flow.js','interval-formulas.js','formula-frequency.js','formula-daily-data.js','chart-axes.js','analysis-plots.js','period-comparison.js','yearly-means.js','point-exclusions.js','analysis-drafts.js','capability-math.js','pca-math.js','pca-data.js','pca-workspace.js','pca-charts.js','pca-timeline.js','pca-data-view.js','pca-page.js','capability-split-chart.js','capability-reports.js','process-capability.js','pi-daily.js','live-series.js','oee-math.js','oee-workspace.js','oee-view.js','live-chart.js','live-page.js','live-data.js','formula-health.js','excel-sync.js','data-analysis.js','dashboard-totals.js','dashboard-overlay.js','dashboard.js','dashboard-page.js'])
+    code='\n'.join((ROOT/'frontend'/name).read_text() for name in ['vendor/tiny-pinyin.js','surface.js','calendar-overlay.js','form-controls.js','comparison-chart.js','metric-modules.js','unit-removal.js','metric-removal.js','workspace-memory.js','overview-cards.js','view-defaults.js','analysis-math.js','period-math.js','analysis-point-math.js','formula-syntax.js','import-values.js','daily-flow.js','interval-formulas.js','formula-frequency.js','formula-daily-data.js','chart-axes.js','analysis-plots.js','period-comparison.js','yearly-means.js','point-exclusions.js','analysis-drafts.js','capability-math.js','pca-math.js','pca-data.js','pca-workspace.js','pca-charts.js','pca-timeline.js','pca-data-view.js','pca-page.js','capability-split-chart.js','capability-reports.js','process-capability.js','pi-daily.js','live-series.js','oee-math.js','oee-workspace.js','oee-view.js','live-chart.js','live-page.js','live-data.js','formula-health.js','excel-sync.js','annual-math.js','annual-charts.js','annual-page.js','import-batches.js','data-analysis.js','dashboard-totals.js','dashboard-overlay.js','dashboard.js','dashboard-page.js'])
     code=code.replace('/*ENGLISH_UI*/{}',(ROOT/'frontend/english-ui.json').read_text())
     block=START+'\n'+code+'\n'+END
     if START in js:
@@ -227,6 +229,20 @@ def render(html):
         js=js.replace(old,new)
 
     js=surface.apply(js)
+    # Capture the exact winning version before the ledger discards per-cell provenance.
+    for old,new in [
+      ('S=new Map;for(let I of x){let G=new Map;', 'S=new Map,decisions=[];for(let I of x){let G=new Map;'),
+      ('G.point.values[H.key]=(F??T[0]).value}else G.point.values[H.key]=T[0].value', 'G.point.values[H.key]=(F??T[0]).value,a&&decisions.push([G.point,H.key,F??T[0],T.find(k=>!k.incoming)])}else{G.point.values[H.key]=T[0].value;if(a)decisions.push([G.point,H.key,T[0],T.find(k=>!k.incoming)])}'),
+      ('u.push({dataset:z,points:Ho(b,C)})','u.push({dataset:z,points:Ho(b,C),decisions})'),
+      ('for(let s of n.outputs)s.dataset.updatedAt=o','ImportBatches.capture(i,n,t.ids);for(let s of n.outputs)s.dataset.updatedAt=o')]:
+        if new not in js:
+            if js.count(old)!=1:raise ValueError('Missing batch hook '+old)
+            js=js.replace(old,new)
+    js=js.replace('["timeseries","capability","plotting"].includes(c)&&(0,B.jsx)(DataAnalysis.Page,','["batches","annual","timeseries","capability","plotting"].includes(c)&&(0,B.jsx)(DataAnalysis.Page,')
+    js=js.replace('["timeseries","capability","plotting","excel-sync","live-data","dashboard","pca","oee"].includes(c),zs=', '["batches","annual","timeseries","capability","plotting","excel-sync","live-data","dashboard","pca","oee"].includes(c),zs=')
+    if 'c==="annual"?' not in js:
+        js=js.replace('jsx)("h1",{children:c==="','jsx)("h1",{children:c==="batches"?"导入批次":c==="annual"?"年度数据分析":c==="')
+        js=js.replace('className:"page-description",children:c==="','className:"page-description",children:c==="batches"?"检查写入范围，按批次撤销导入。":c==="annual"?"按自然年查看分布、波动与同期表现。":c==="')
     html=html[:match.start(2)]+base64.b64encode(js.encode()).decode()+html[match.end(2):]
     css='<style id="data-analysis-style">\n'+((ROOT/'frontend/data-analysis.css').read_text()+'\n'+(ROOT/'frontend/surface.css').read_text()+'\n'+(ROOT/'frontend/form-controls.css').read_text()+'\n'+(ROOT/'frontend/pca.css').read_text()).rstrip()+'\n</style>'
     if 'id="data-analysis-style"' in html:html=re.sub(r'<style id="data-analysis-style">.*?</style>',lambda _:css,html,flags=re.S)

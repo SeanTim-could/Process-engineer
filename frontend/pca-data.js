@@ -40,7 +40,7 @@ var PCAData=(()=>{
    const occurrences=new Map(),keys=new Map();for(const c of batch.columns){const base=JSON.stringify([c.label.trim(),c.unit.trim()]),occurrence=occurrences.get(base)??0;occurrences.set(base,occurrence+1);const signature=base+':'+occurrence;let target=columnMap.get(signature);if(!target){let key=c.key,index=1;while(usedKeys.has(key))key='c_'+index++;target={...c,key};usedKeys.add(key);columnMap.set(signature,target);columns.push(target);}keys.set(c.key,target.key);}
    const off=new Set(batch.selection.excluded),chosenPolicy=batch.conflictPolicy??(resolution?.batchIds.includes(batch.id)?resolution.policy:null);let repeated=0;
    batch.points.forEach((p,index)=>{const key=identity(p),mapped=Object.fromEntries(batch.columns.map(c=>[keys.get(c.key),p.values[c.key]??null])),previous=rows.get(key),included=index>=batch.selection.from&&index<=batch.selection.to&&!off.has(index);if(previous){const collision=Object.keys(mapped).some(k=>Object.hasOwn(previous.values,k));if(collision){overlaps++;repeated++;if(!chosenPolicy)unresolved++;}previous.values=chosenPolicy==='new'?{...previous.values,...mapped}:{...mapped,...previous.values};if(chosenPolicy==='new'&&!included)previous.included=false;}else rows.set(key,{unit:id,time:p.time,group:p.group,values:mapped,included});});
-   history.push({id:batch.id,name:batch.name,filename:batch.filename,sheet:batch.sheet,createdAt:batch.createdAt,count:batch.points.length,overlaps:repeated,conflictPolicy:chosenPolicy,...batch.importReport?{importReport:batch.importReport}:{}});
+   history.push({start:batch.points.reduce((t,p)=>Math.min(t,p.time),Infinity),end:batch.points.reduce((t,p)=>Math.max(t,p.time),-Infinity),labels:batch.columns.map(c=>c.label),id:batch.id,name:batch.name,filename:batch.filename,sheet:batch.sheet,createdAt:batch.createdAt,count:batch.points.length,overlaps:repeated,conflictPolicy:chosenPolicy,...batch.importReport?{importReport:batch.importReport}:{}});
   }
   if(columns.length>80)throw new Error('同一装置的PCA变量合计超过80个，请核对变量名称和单位。');
   const points=[...rows.values()].sort((a,b)=>a.time-b.time||a.group.localeCompare(b.group)),included=[];points.forEach((p,i)=>{if(decisions.get(identity(p))??p.included)included.push(i);delete p.included;for(const c of columns)if(!Object.hasOwn(p.values,c.key))p.values[c.key]=null;});
@@ -130,6 +130,15 @@ var PCAData=(()=>{
    const e=combined(current,body.id?.slice('ds_pca_unit_'.length));if(!e||!isUnit(body.id))throw new Error('请在PCA模块选择装置数据。');if(e.needsReview)throw new Error('请先处理重叠样本。');const filter=selection(body.selection,e.points.length),yes=new Set(selected(e,filter).map(identity)),value={unitId:e.unitId,updatedAt:nextTime(current,e.unitId),decisions:e.points.map(p=>({time:p.time,group:p.group,included:yes.has(identity(p))}))};next.unitSelections=[...(current.unitSelections??[]).filter(v=>v.unitId!==e.unitId),value];
   }else if(body.action==='resolve'){
    const e=combined(current,body.unitId);if(!e)throw new Error('PCA装置数据不存在。');const value={unitId:e.unitId,batchIds:current.datasets.filter(b=>b.unitId===e.unitId).map(b=>b.id),policy:policy(body.conflictPolicy),updatedAt:nextTime(current,e.unitId)};next.resolutions=[...(current.resolutions??[]).filter(v=>v.unitId!==e.unitId),value];
+  }else if(body.action==='delete-batch'){
+   const batch=current.datasets.find(b=>b.id===body.id);if(!batch)throw Error('批次已变化');
+   next.datasets=current.datasets.filter(b=>b.id!==body.id);
+   next.resolutions=(current.resolutions??[]).map(r=>({...r,batchIds:r.batchIds.filter(id=>id!==batch.id)})).filter(r=>r.batchIds.length);
+   const previous=combined(current,batch.unitId),remaining=combined(next,batch.unitId);
+   if(remaining&&remaining.columns.some(c=>previous.columns.some(old=>old.key===c.key&&(old.label!==c.label||old.unit!==c.unit))))throw Error('删除会改变 PCA 变量映射，已取消。');
+   const keys=new Set(remaining?.points.map(identity));
+   next.unitSelections=(current.unitSelections??[]).flatMap(r=>r.unitId!==batch.unitId?[r]:remaining?[{...r,decisions:r.decisions.filter(p=>keys.has(identity(p)))}]:[]);
+   deletedIds=new Set([batch.id,...remaining?[]:[unitId(batch.unitId)]]);
   }else if(body.action==='delete'){
    if(!isUnit(body.id))throw new Error('请在PCA模块选择要删除的装置数据。');const id=body.id.slice('ds_pca_unit_'.length);if(!current.datasets.some(e=>e.unitId===id))throw new Error('PCA独立数据已不存在。');deletedIds=new Set([body.id,...current.datasets.filter(e=>e.unitId===id).map(e=>e.id)]);next.datasets=current.datasets.filter(e=>e.unitId!==id);next.unitSelections=(current.unitSelections??[]).filter(e=>e.unitId!==id);next.resolutions=(current.resolutions??[]).filter(e=>e.unitId!==id);
   }else throw new Error('PCA数据操作无效。');

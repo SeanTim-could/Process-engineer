@@ -2,9 +2,9 @@
 var DataAnalysis = (() => {
   const R=Se(),h=R.createElement,M=AnalysisMath,P=AnalysisPlots;
   const groups=[{id:"operations",label:"运行概览",items:["dashboard","overview","oee","live-data","trends","lims"]},
-    {id:"analytics",label:"数据分析",items:["pca","timeseries","capability","plotting","charts","comparison","analysis"]},
-    {id:"data",label:"数据管理",items:["data","excel-sync","settings"]},{id:"personal",label:"文档与个人",items:["files","documents","profile"]}];
-  const pages=[{id:"oee",label:"OEE统计",en:"OEE",icon:jo},{id:"pca",label:"PCA监控",en:"PCA",icon:jo},{id:"timeseries",label:"时序分析",en:"TIME SERIES",icon:Pm},{id:"capability",label:"前后能力分析",en:"BEFORE / AFTER",icon:jo},{id:"plotting",label:"自由作图",en:"CHART WORKSPACE",icon:Mn}];
+    {id:"analytics",label:"数据分析",items:["annual","pca","timeseries","capability","plotting","charts","comparison","analysis"]},
+    {id:"data",label:"数据管理",items:["data","batches","excel-sync","settings"]},{id:"personal",label:"文档与个人",items:["files","documents","profile"]}];
+  const pages=[{id:"batches",label:"导入批次",en:"IMPORT HISTORY",icon:Pm},{id:"annual",label:"年度数据分析",en:"ANNUAL ANALYSIS",icon:Pm},{id:"oee",label:"OEE统计",en:"OEE",icon:jo},{id:"pca",label:"PCA监控",en:"PCA",icon:jo},{id:"timeseries",label:"时序分析",en:"TIME SERIES",icon:Pm},{id:"capability",label:"前后能力分析",en:"BEFORE / AFTER",icon:jo},{id:"plotting",label:"自由作图",en:"CHART WORKSPACE",icon:Mn}];
   function Nav({items,current,onSelect,reportCount}){
     const active=groups.find(g=>g.items.includes(current))?.id,[open,setOpen]=R.useState(()=>new Set([active]));
     R.useEffect(()=>setOpen(old=>new Set([...old,active])),[active]);
@@ -29,7 +29,7 @@ var DataAnalysis = (() => {
     if(value===undefined)return {version:1,revision:0,charts:[],drafts:{},exclusionRevision:0,excludedPoints:[],dashboard:Dashboard.normalize(),pca:PCAWorkspace.normalize(),pcaData:PCAData.normalize()};
     if(!value||value.version!==1||!Number.isSafeInteger(value.revision)||value.revision<0||!Array.isArray(value.charts)||value.charts.length>24)throw new Error("作图区备份格式无效，最多保存24张图表。");
     if(value.exclusionRevision!==undefined&&(!Number.isSafeInteger(value.exclusionRevision)||value.exclusionRevision<0))throw new Error("异常点版本无效。");
-    const pcaData=PCAData.normalize(value.pcaData),ids=new Set();return {version:1,...(value.yearlyMeans===undefined?{}:{yearlyMeans:YearlyMeans.normalize(value.yearlyMeans)}),...(value.oee===undefined?{}:{oee:OEEWorkspace.normalize(value.oee)}),pca:PCAWorkspace.normalize(value.pca),pcaData,dashboard:Dashboard.normalize(value.dashboard),revision:value.revision,exclusionRevision:value.exclusionRevision??0,excludedPoints:PCAData.migrateExclusions(pcaData,AnalysisPointMath.normalize(value.excludedPoints)),drafts:AnalysisDrafts.normalize(value.drafts),charts:value.charts.map(chart=>{
+    const pcaData=PCAData.normalize(value.pcaData),ids=new Set();return {version:1,...(value.imports?{imports:ImportBatches.normalize(value.imports)}:{}),...(value.yearlyMeans===undefined?{}:{yearlyMeans:YearlyMeans.normalize(value.yearlyMeans)}),...(value.oee===undefined?{}:{oee:OEEWorkspace.normalize(value.oee)}),pca:PCAWorkspace.normalize(value.pca),pcaData,dashboard:Dashboard.normalize(value.dashboard),revision:value.revision,exclusionRevision:value.exclusionRevision??0,excludedPoints:PCAData.migrateExclusions(pcaData,AnalysisPointMath.normalize(value.excludedPoints)),drafts:AnalysisDrafts.normalize(value.drafts),charts:value.charts.map(chart=>{
       if(!chart||!/^chart_[\w-]{1,80}$/.test(chart.id)||ids.has(chart.id))throw new Error("图表编号无效或重复。");ids.add(chart.id);
       for(const key of ["createdAt","updatedAt"])if(typeof chart[key]!=="string"||!Number.isFinite(Date.parse(chart[key])))throw new Error("图表保存时间无效。");
       return {...chartConfig(chart),id:chart.id,createdAt:chart.createdAt,updatedAt:chart.updatedAt};
@@ -52,9 +52,9 @@ var DataAnalysis = (() => {
   }
   async function request(req){
     const state=$r().state,u=new URL(req.url),saved=normalize(state.analytics);
-    if(req.method==="GET"){if(!u.searchParams.has("id"))return Response.json({sources:sources(state),...saved});const data=series(state,u.searchParams.get("id"),{raw:u.searchParams.get("raw")==="1"});return Response.json(u.searchParams.get("raw")==="1"?data:{...data,points:AnalysisPointMath.apply(data.id,data.points,saved.excludedPoints)});}
+    if(req.method==="GET"){if(u.searchParams.has("batches"))return Response.json(saved.imports??[]);delete saved.imports;if(!u.searchParams.has("id"))return Response.json({sources:sources(state),...saved});const data=series(state,u.searchParams.get("id"),{raw:u.searchParams.get("raw")==="1"});return Response.json(u.searchParams.get("raw")==="1"?data:{...data,points:AnalysisPointMath.apply(data.id,data.points,saved.excludedPoints)});}
     if(req.method!=="PUT")throw new Error("分析操作无效。");
-    const body=await Ha(req);
+    const body=await Ha(req);if(body.action==="erase-batch")return ImportBatches.request(state,body);
     if(["exclude-points","restore-points"].includes(body.action)){
       if(body.expectedExclusionRevision!==saved.exclusionRevision)throw new Error("异常点记录已在其他窗口更新，请关闭并重新打开选点窗口。");
       const points=AnalysisPointMath.normalize(body.points);if(!points.length)throw new Error("请先选择读数。");
@@ -64,7 +64,7 @@ var DataAnalysis = (() => {
       }else for(const p of points)current.delete(AnalysisPointMath.identity(p));
       const result={...saved,exclusionRevision:saved.exclusionRevision+1,excludedPoints:AnalysisPointMath.normalize([...current.values()])};qt().analytics=result;return Response.json(result);
     }
-    if(body.action==="draft"){if(!["timeseries","capability","plotting"].includes(body.mode))throw new Error("分析页面无效。");if(!AnalysisDrafts.accepts(body.clientEpoch))return Response.json({discarded:true});const draft=AnalysisDrafts.normalize({[body.mode]:body.draft})[body.mode];qt().analytics={...saved,drafts:{...saved.drafts,[body.mode]:draft}};return Response.json({draft});}if(body.expectedRevision!==saved.revision)throw new Error("作图区已被其他操作更新，请刷新列表后重试。");
+    if(body.action==="draft"){if(!["annual","timeseries","capability","plotting"].includes(body.mode))throw new Error("分析页面无效。");if(!AnalysisDrafts.accepts(body.clientEpoch))return Response.json({discarded:true});const draft=AnalysisDrafts.normalize({[body.mode]:body.draft})[body.mode];qt().analytics={...saved,drafts:{...saved.drafts,[body.mode]:draft}};return Response.json({draft});}if(body.expectedRevision!==saved.revision)throw new Error("作图区已被其他操作更新，请刷新列表后重试。");
     let charts=[...saved.charts],id=body.id;
     if(body.action==="delete"){if(!charts.some(c=>c.id===id))throw new Error("图表已不存在，请刷新列表。");charts=charts.filter(c=>c.id!==id);}
     else if(body.action==="save"){
@@ -143,6 +143,8 @@ var DataAnalysis = (() => {
         h("tbody",null,...rows.map(row=>h("tr",{key:row[0]},...row.map((v,i)=>h("td",{key:i},v))))))));
   }
   function Page({mode,refreshKey,onImport}){
+    if(mode==="batches")return h(ImportBatches.Page,{api});
+    if(mode==="annual")return h(AnnualPage,{refreshKey,onImport,api,Field,Select});
     const [catalog,setCatalog]=R.useState({sources:[],charts:[],revision:0}),[config,setConfig]=AnalysisDrafts.usePart(mode,"config",{...defaults,...ViewDefaults.analysis()}),[error,setError]=R.useState(""),[notice,setNotice]=R.useState(""),[loading,setLoading]=R.useState(true),[editing,setEditing]=AnalysisDrafts.usePart(mode,"editing",null),[busy,setBusy]=R.useState(false),root=R.useRef(null);
     const update=patch=>{setConfig(old=>{const next={...old,...patch};if(next.sourceId)ViewDefaults.remember('analysis:'+mode+':'+next.sourceId,{from:next.from,to:next.to});return next;});setError("");setNotice("");};
     async function reload(){const value=await api("/api/analytics");AnalysisDrafts.seed(value.drafts);setCatalog(value);setConfig(old=>old.sourceId?old:{...old,sourceId:value.sources[0]?.id??""});return value;}

@@ -141,7 +141,8 @@ var IntervalFormulas=(()=>{
   trendCache.set(column,{signature,revision,scope,settings:state.settings,masked,view});return view;
  }
  const dayStart=time=>Math.floor((time+OFFSET)/DAY)*DAY-OFFSET;
- function dailyPoints(column,range,home=column.formula.interval,state=$r().state){
+ function dailyPoints(column,range,home=column.formula.interval,state=$r().state,period="day",annual=false){
+  const bucket=time=>period==="month"?AnnualMath.start(new Date(time+OFFSET).getUTCFullYear(),new Date(time+OFFSET).getUTCMonth()):dayStart(time);
   const {datasetId,unitId,group}=home,entry=state.datasets[datasetId];
   if(!entry)return [];
   const {formula}=is(column)?column:SharedFormulas.adapt(column,entry.dataset.columns,group);
@@ -149,22 +150,22 @@ var IntervalFormulas=(()=>{
   const source=projected.datasets[datasetId],bins=new Map(),sampled=FormulaFrequency.isSampled(formula);
   const inRange=p=>!range||p.time>=range.from&&p.time<range.to;
   const clock=(sampled?FormulaFrequency.points(formula,source.dataset.columns,source.points):source.points.filter(p=>p.group===group)).filter(p=>p.unit===unitId&&inRange(p));
-  for(const p of clock){const time=dayStart(p.time);if(!bins.has(time))bins.set(time,new Map());}
+  for(const p of clock){const time=bucket(p.time);if(!bins.has(time))bins.set(time,new Map());}
   // Production inputs use their own readings. A sampled LIMS input only
   // contributes values that were available at the selected metric's timestamps.
   for(const ref of CrossUnit.references(projected,datasetId,unitId,formula,group)){
    if(ref.error)continue;
-   const key=ref.binding.key,rows=PointExclusions.apply(ref.sourceId,ref.rows);
-   const historical=sampled&&ref.lims;
+   const key=ref.binding.key;let rows=PointExclusions.apply(ref.sourceId,ref.rows);
+   const historical=(sampled||annual)&&ref.lims; if(historical&&annual)rows=rows.filter(p=>finite(p.values[key]));
    for(const point of historical?clock:rows){
     if(!inRange(point))continue;
-    const time=dayStart(point.time);
+    const time=bucket(point.time);
     if(!bins.has(time)){
      if(sampled)continue;
      bins.set(time,new Map());
     }
     const row=historical?FormulaFrequency.history(rows,point.time):point;
-    if(!row||historical&&FormulaFrequency.expired(row,point.time,formula))continue;
+    if(!row||historical&&sampled&&FormulaFrequency.expired(row,point.time,formula))continue;
     const value=row.values[key];
     if(!finite(value)||row.calculationIssues?.[key])continue;
     const bin=bins.get(time),average=bin.get(ref.name)??{value,count:0};
@@ -181,7 +182,7 @@ var IntervalFormulas=(()=>{
   const ast=TE(formula.expression,name=>formula.bindings[name]),rows=[];
   for(const [time,inputs]of [...bins].sort(([a],[b])=>a-b)){
    const previous=rows.at(-1);
-   if(previous&&time-previous.time>DAY)rows.push({time:previous.time+DAY,value:null,count:0});
+   if(period==="day"&&previous&&time-previous.time>DAY)rows.push({time:previous.time+DAY,value:null,count:0});
    const result=Jh(ast,{}, {},new Map(),name=>inputs.has(name)?Fr(inputs.get(name).value):ea('缺少“'+name+'”的日均值','missing'));
    let value=null;
    if(!result.issue)try{value=Fr(ro(qK(result.value,formula.resultUnit,formula.percentageMode),formula.resultUnit,column.unit)).value;}catch{}
@@ -295,5 +296,5 @@ var IntervalFormulas=(()=>{
    h('div',{'data-interval-daily-chart':'true'},h(LiveChart.Chart,{series,config:chartConfig(config,trend,points,period),color,title:period==='raw'&&trend.sampled?column.label:column.label+' · '+label,pin:false,bare:true,showPoints:true,yearlyModel:annual,onZoom:selectRange})),
    !trend.sampled&&h('p',{className:'small muted interval-daily-basis'},'公式指标按每日结果用于分析，原始指标保留原始采样点。'));
  }
- return {is,configuration,decorate,validate,presence,evaluate,compare,stats,preview,pointView,trendStats,meanComparison,KPISummary,KPIValue,TableValue,Mode,Preview,Value,Card,svg,pointChartSeries};
+ return {dailyPoints,is,configuration,decorate,validate,presence,evaluate,compare,stats,preview,pointView,trendStats,meanComparison,KPISummary,KPIValue,TableValue,Mode,Preview,Value,Card,svg,pointChartSeries};
 })();
